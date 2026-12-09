@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Result · {site}</title>
+<link rel="stylesheet" href="/assets/theme.css">
+</head>
+<body>
+<main class="wrap" style="max-width:1000px">
+  <div id="out" class="stack"><div class="panel"><div class="bd empty">Loading…</div></div></div>
+</main>
+<script src="/assets/common.js"></script>
+<script>
+(function () {
+  const { $, esc, api, toast, pct, pts, meterClass, gradingHtml, fmtDate } = App;
+  const id = new URLSearchParams(location.search).get('id');
+  let timer = null;
+
+  function answerHtml(a, staff) {
+    const status = a.gradeStatus === 'done' ? (a.pointsEarned === null ? '' : `<b class="num">${pts(a.pointsEarned)} / ${pts(a.pointsMax)}</b>`)
+      : a.gradeStatus === 'failed' ? '<span class="tag warn">Your quiz master will grade this</span>'
+      : a.gradeStatus === 'waiting' ? '' : '<span class="tag">Grading…</span>';
+    const p = a.pointsEarned !== null ? Math.round((a.pointsEarned / a.pointsMax) * 100) : null;
+    return `<div class="panel" id="ans-${a.position}">
+      <div class="hd"><h3>Question ${a.position}${a.topic ? ' · <span class="muted">' + esc(a.topic) + '</span>' : ''}</h3>${status}</div>
+      <div class="bd stack" style="gap:14px">
+        ${p !== null ? `<div class="meter ${meterClass(p)}"><i style="width:${p}%"></i></div>` : ''}
+        <div class="qtext">${esc(a.question)}</div>
+        <div><b class="small">Your answer</b><div class="answer-box" style="margin-top:4px">${a.answer.trim() ? esc(a.answer) : '<span class="muted">(no answer)</span>'}</div></div>
+        ${a.masterComment ? `<div class="note ok"><b>Your quiz master:</b> ${esc(a.masterComment)}</div>` : ''}
+        ${a.grading ? gradingHtml(a.grading, { staff }) : ''}
+        ${a.guidedAnswer ? `<details><summary style="cursor:pointer;font-weight:600">Show the guided answer</summary><div class="answer-box guided" style="margin-top:8px">${esc(a.guidedAnswer)}</div></details>` : ''}
+        ${!staff && a.gradeStatus === 'done' ? (a.flagged ? `<div class="small muted">You asked your quiz master to check this grade${a.flagNote ? ': “' + esc(a.flagNote) + '”' : ''}.</div>`
+          : `<div><button class="btn small" data-flag="${a.position}">Ask my quiz master to check this grade</button></div>`) : ''}
+      </div></div>`;
+  }
+
+  async function load() {
+    const me = window.__me;
+    const r = (await api('/student/result/' + encodeURIComponent(id))).result;
+    const staff = me.user.role !== 'student';
+    const head = `<div class="panel"><div class="bd">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div><h1 style="margin-bottom:4px">${esc(r.title)}</h1><div class="muted">${esc(r.courseName)} · handed in ${esc(fmtDate(r.submittedAt || r.startedAt))}</div>
+          ${r.endReason ? `<div class="small muted">${esc(r.endReason)}</div>` : ''}
+          ${r.focusWarnings || r.leftCount ? `<div class="small muted">Left the quiz page ${r.leftCount}× (warnings: ${r.focusWarnings})</div>` : ''}</div>
+        <div style="text-align:right">${r.status === 'VOIDED' ? '<span class="tag bad" style="font-size:14px">Voided</span>'
+          : r.visible ? `<div class="big-score">${pct(r.scorePct)}</div><div class="muted num">${pts(r.pointsEarned)} of ${pts(r.pointsTotal)} points</div>`
+          : '<span class="tag grey">Not released yet</span>'}</div>
+      </div>
+      ${r.pending ? `<div class="note info" style="margin-top:12px">Grading ${r.pending} answer${r.pending === 1 ? '' : 's'}… this page updates by itself.${r.scorePct !== null ? ' The score above counts only what is graded so far.' : ''}</div>` : ''}
+      ${!r.visible && r.status !== 'VOIDED' ? '<div class="note info" style="margin-top:12px">Your quiz master will release the scores and feedback later.</div>' : ''}
+      <div class="row" style="margin-top:12px"><a class="btn" href="${staff ? 'javascript:history.back()' : '/student#results'}">← Back</a><button class="btn" onclick="print()">Print</button></div>
+    </div></div>`;
+    $('#out').innerHTML = head + r.answers.map((a) => answerHtml(a, staff)).join('');
+    document.querySelectorAll('[data-flag]').forEach((b) => { b.onclick = () => flag(Number(b.dataset.flag)); });
+    clearTimeout(timer);
+    if (r.pending) timer = setTimeout(() => load().catch(() => {}), 5000);
+  }
+
+  function flag(position) {
+    App.dialog('Ask for a grade check', `<p style="margin-top:0">Tell your quiz master why question ${position} deserves a second look (for example, an alternative answer or a provision you cited).</p>
+      <textarea id="flagNote" maxlength="1000" placeholder="Why should the grade be checked?"></textarea>`, {
+      buttons: [{ label: 'Cancel' }, { label: 'Send', primary: true, onClick: async (ov) => {
+        await api('/student/result/' + id + '/flag', { position, note: $('#flagNote', ov).value });
+        toast('Sent to your quiz master'); load();
+      } }],
+    });
+  }
+
+  (async () => {
+    window.__me = await App.requireRole(['student', 'master', 'admin']);
+    App.renderTopbar(window.__me.user, window.__me.site, window.__me.user.role === 'student' ? [{ href: '/student', label: 'My quizzes' }] : [{ href: '/master', label: 'Quiz master' }]);
+    await load();
+  })().catch((e) => { if (!/signed out|wrong role/.test(e.message)) $('#out').innerHTML = '<div class="note bad">' + esc(e.message) + '</div>'; });
+})();
+</script>
+</body>
+</html>

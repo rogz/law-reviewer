@@ -1,0 +1,90 @@
+// Quiz rules shared by the student and quiz-master routes.
+const crypto = require('crypto');
+const db = require('./db');
+const { str, int, bool } = require('./util');
+
+/** 'upcoming' | 'open' | 'closed' */
+function windowStatus(q, now = new Date()) {
+  if (q.opens_at && new Date(q.opens_at) > now) return 'upcoming';
+  if (q.closes_at && new Date(q.closes_at) <= now) return 'closed';
+  return 'open';
+}
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+const normTopic = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** The questions a quiz may draw from: approved rubric, not archived, in the chosen topics. */
+async function pool(quiz) {
+  const rows = await db.many(
+    `SELECT id, topic, points FROM questions WHERE course_id = $1 AND NOT archived AND rubric_status = 'approved' ORDER BY qcode`, [quiz.course_id]);
+  const topics = (quiz.topics || []).map(normTopic).filter(Boolean);
+  return topics.length ? rows.filter((r) => topics.includes(normTopic(r.topic))) : rows;
+}
+
+/** Draws one student's questions: per topic when topic counts are set, else draw_count from the whole pool. */
+function draw(quiz, rows) {
+  const counts = quiz.topic_counts || {};
+  const keys = Object.keys(counts).filter((k) => Number(counts[k]) > 0);
+  let picked;
+  if (keys.length) {
+    picked = [];
+    for (const k of keys) picked.push(...shuffle(rows.filter((r) => normTopic(r.topic) === normTopic(k))).slice(0, Number(counts[k])));
+  } else {
+    const n = Number(quiz.draw_count) > 0 ? Number(quiz.draw_count) : rows.length;
+    picked = shuffle(rows.slice()).slice(0, n);
+  }
+  return shuffle(picked);
+}
+
+/** Planned questions per student (for the quiz list). */
+function plannedCount(quiz, poolRows) {
+  const counts = quiz.topic_counts || {};
+  const keys = Object.keys(counts).filter((k) => Number(counts[k]) > 0);
+  if (keys.length) return keys.reduce((s, k) => s + Math.min(Number(counts[k]), poolRows.filter((r) => normTopic(r.topic) === normTopic(k)).length), 0);
+  return Math.min(Number(quiz.draw_count) > 0 ? Number(quiz.draw_count) : poolRows.length, poolRows.length);
+}
+
+/** Cleans quiz settings sent by the editor. */
+function cleanQuiz(b) {
+  const counts = {};
+  if (b.topicCounts && typeof b.topicCounts === 'object') {
+    for (const [k, v] of Object.entries(b.topicCounts)) { const n = int(v, 0, 0, 200); if (str(k, 120) && n > 0) counts[str(k, 120)] = n; }
+  }
+  const date = (v) => { if (!v) return null; const d = new Date(v); return Number.isNaN(d.getTime()) ? null : d; };
+  return {
+    title: str(b.title, 200),
+    instructions: str(b.instructions, 4000),
+    draw_count: int(b.drawCount, 5, 1, 200),
+    topics: Array.isArray(b.topics) ? b.topics.map((t) => str(t, 120)).filter(Boolean).slice(0, 100) : [],
+    topic_counts: counts,
+    time_limit_min: int(b.timeLimitMin, 0, 0, 600),
+    opens_at: date(b.opensAt),
+    closes_at: date(b.closesAt),
+    max_attempts: int(b.maxAttempts, 0, 0, 100),
+    focus_warnings: int(b.focusWarnings, 2, 0, 10),
+    focus_action: ['submit', 'void', 'record'].includes(b.focusAction) ? b.focusAction : 'submit',
+    block_copy_paste: bool(b.blockCopyPaste, true),
+    show_guided: bool(b.showGuided, true),
+    release_mode: b.releaseMode === 'manual' ? 'manual' : 'immediate',
+    published: bool(b.published, false),
+  };
+}
+
+function publicQuiz(q) {
+  return {
+    id: q.id, courseId: q.course_id, courseName: q.course_name, title: q.title, instructions: q.instructions, drawCount: q.draw_count,
+    topics: q.topics || [], topicCounts: q.topic_counts || {}, timeLimitMin: q.time_limit_min, opensAt: q.opens_at, closesAt: q.closes_at,
+    maxAttempts: q.max_attempts, focusWarnings: q.focus_warnings, focusAction: q.focus_action, blockCopyPaste: q.block_copy_paste,
+    showGuided: q.show_guided, releaseMode: q.release_mode, released: q.released, published: q.published, archived: q.archived,
+    status: windowStatus(q),
+  };
+}
+
+/** Results can be seen by the student: released, or released at once. */
+const resultsVisible = (q) => q.release_mode === 'immediate' || q.released;
+
+module.exports = { windowStatus, pool, draw, plannedCount, cleanQuiz, publicQuiz, resultsVisible, normTopic };

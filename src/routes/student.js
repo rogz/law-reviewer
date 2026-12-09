@@ -1,0 +1,242 @@
+// Student dashboard, taking a quiz, and results.
+const express = require('express');
+const db = require('../db');
+const auth = require('../auth');
+const quizCore = require('../quiz');
+const worker = require('../worker');
+const { fail, str, isUuid, cleanCode } = require('../util');
+
+const router = express.Router();
+router.use(auth.requireUser);
+
+// ───────── Dashboard ─────────
+
+router.get('/home', async (req, res) => {
+  const uid = req.user.id;
+  const courses = await db.many(
+    `SELECT c.id, c.name, c.description FROM courses c JOIN enrollments e ON e.course_id = c.id
+      WHERE e.user_id = $1 AND NOT c.archived ORDER BY c.name`, [uid]);
+  const quizzes = await db.many(
+    `SELECT q.*, c.name AS course_name,
+            (SELECT count(*)::int FROM attempts a WHERE a.quiz_id = q.id AND a.user_id = $1) AS used,
+            (SELECT a.id FROM attempts a WHERE a.quiz_id = q.id AND a.user_id = $1 AND a.status = 'IN_PROGRESS' LIMIT 1) AS open_attempt,
+            (SELECT max(a.score_pct) FROM attempts a WHERE a.quiz_id = q.id AND a.user_id = $1 AND a.status = 'SUBMITTED' AND a.pending = 0) AS best
+       FROM quizzes q JOIN courses c ON c.id = q.course_id JOIN enrollments e ON e.course_id = c.id AND e.user_id = $1
+      WHERE q.published AND NOT q.archived AND NOT c.archived
+      ORDER BY c.name, q.created_at DESC`, [uid]);
+  const attempts = await db.many(
+    `SELECT a.id, a.status, a.started_at, a.submitted_at, a.score_pct, a.points_earned, a.points_total, a.pending, a.end_reason,
+            q.title, q.release_mode, q.released, c.name AS course_name
+       FROM attempts a JOIN quizzes q ON q.id = a.quiz_id JOIN courses c ON c.id = q.course_id
+      WHERE a.user_id = $1 ORDER BY a.started_at DESC LIMIT 200`, [uid]);
+  res.json({
+    ok: true,
+    courses,
+    quizzes: quizzes.map((q) => ({
+      ...quizCore.publicQuiz(q), used: q.used, openAttempt: q.open_attempt,
+      best: quizCore.resultsVisible(q) && q.best !== null ? Number(q.best) : null,
+    })),
+    attempts: attempts.map((a) => {
+      const visible = quizCore.resultsVisible(a);
+      return {
+        id: a.id, title: a.title, courseName: a.course_name, status: a.status, startedAt: a.started_at, submittedAt: a.submitted_at,
+        endReason: a.end_reason, pending: a.pending, visible,
+        scorePct: visible && a.score_pct !== null ? Number(a.score_pct) : null,
+      };
+    }),
+  });
+});
+
+router.post('/join', async (req, res) => {
+  const code = cleanCode(req.body && req.body.code, 20);
+  const c = await db.one('SELECT id, name FROM courses WHERE join_code = $1 AND NOT archived', [code]);
+  if (!c) throw fail(404, 'NO_COURSE', 'No course has that join code. Check it with your quiz master.');
+  await db.query('INSERT INTO enrollments (course_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [c.id, req.user.id]);
+  res.json({ ok: true, course: c });
+});
+
+// ───────── Taking a quiz ─────────
+
+async function myAttempt(req, id) {
+  if (!isUuid(id)) throw fail(404, 'NOT_FOUND', 'Quiz attempt not found.');
+  const a = await db.one(
+    `SELECT a.*, q.title, q.instructions, q.focus_warnings AS allowed_warnings, q.focus_action, q.block_copy_paste, q.time_limit_min,
+            q.show_guided, q.release_mode, q.released, q.course_id, c.name AS course_name
+       FROM attempts a JOIN quizzes q ON q.id = a.quiz_id JOIN courses c ON c.id = q.course_id
+      WHERE a.id = $1`, [id]);
+  if (!a || (a.user_id !== req.user.id && !auth.isStaff(req.user))) throw fail(404, 'NOT_FOUND', 'Quiz attempt not found.');
+  return a;
+}
+
+/** Ends the attempt if its time is up. Returns the fresh row. */
+async function checkDeadline(a) {
+  if (a.status === 'IN_PROGRESS' && a.deadline && new Date(a.deadline).getTime() + 60000 < Date.now()) {
+    await worker.finishAttempt(a.id, 'SUBMITTED', 'Time ran out');
+    a.status = 'SUBMITTED';
+  }
+  return a;
+}
+
+// Information for the rules screen before starting
+router.get('/quiz/:id', async (req, res) => {
+  if (!isUuid(req.params.id)) throw fail(404, 'NOT_FOUND', 'Quiz not found.');
+  const q = await db.one(`SELECT q.*, c.name AS course_name FROM quizzes q JOIN courses c ON c.id = q.course_id WHERE q.id = $1`, [req.params.id]);
+  if (!q || (!auth.isStaff(req.user) && !q.published)) throw fail(404, 'NOT_FOUND', 'Quiz not found.');
+  const enrolled = await db.one('SELECT 1 FROM enrollments WHERE course_id = $1 AND user_id = $2', [q.course_id, req.user.id]);
+  if (!enrolled && !auth.isStaff(req.user)) throw fail(403, 'NOT_ENROLLED', 'Join the course ' + q.course_name + ' first (ask your quiz master for the join code).');
+  const pool = await quizCore.pool(q);
+  const used = (await db.one('SELECT count(*)::int AS n FROM attempts WHERE quiz_id = $1 AND user_id = $2', [q.id, req.user.id])).n;
+  const open = await db.one(`SELECT id FROM attempts WHERE quiz_id = $1 AND user_id = $2 AND status = 'IN_PROGRESS'`, [q.id, req.user.id]);
+  res.json({ ok: true, quiz: { ...quizCore.publicQuiz(q), questionCount: quizCore.plannedCount(q, pool), used, openAttempt: open ? open.id : null } });
+});
+
+router.post('/start', async (req, res) => {
+  const quizId = req.body && req.body.quizId;
+  if (!isUuid(quizId)) throw fail(404, 'NOT_FOUND', 'Quiz not found.');
+  const q = await db.one('SELECT * FROM quizzes WHERE id = $1', [quizId]);
+  if (!q || q.archived || (!q.published && !auth.isStaff(req.user))) throw fail(404, 'NOT_FOUND', 'Quiz not found.');
+  if (!auth.isStaff(req.user) && !(await db.one('SELECT 1 FROM enrollments WHERE course_id = $1 AND user_id = $2', [q.course_id, req.user.id]))) {
+    throw fail(403, 'NOT_ENROLLED', 'Join the course first.');
+  }
+  const open = await db.one(`SELECT id FROM attempts WHERE quiz_id = $1 AND user_id = $2 AND status = 'IN_PROGRESS'`, [q.id, req.user.id]);
+  if (open) return res.json({ ok: true, attemptId: open.id, resumed: true });
+  const ws = quizCore.windowStatus(q);
+  if (ws === 'upcoming') throw fail(400, 'NOT_OPEN', 'This quiz is not open yet.');
+  if (ws === 'closed') throw fail(400, 'CLOSED', 'This quiz is closed.');
+  const used = (await db.one('SELECT count(*)::int AS n FROM attempts WHERE quiz_id = $1 AND user_id = $2', [q.id, req.user.id])).n;
+  if (q.max_attempts > 0 && used >= q.max_attempts) throw fail(400, 'NO_TRIES', 'You have used all your tries for this quiz.');
+  const pool = await quizCore.pool(q);
+  const picked = quizCore.draw(q, pool);
+  if (!picked.length) throw fail(400, 'EMPTY', 'This quiz has no questions ready yet. Tell your quiz master.');
+  let deadline = q.time_limit_min > 0 ? new Date(Date.now() + q.time_limit_min * 60000) : null;
+  if (q.closes_at && (!deadline || new Date(q.closes_at) < deadline)) deadline = new Date(q.closes_at);
+  const id = await db.tx(async (t) => {
+    const a = (await t.query('INSERT INTO attempts (quiz_id, user_id, deadline) VALUES ($1, $2, $3) RETURNING id', [q.id, req.user.id, deadline])).rows[0];
+    for (let i = 0; i < picked.length; i++) {
+      await t.query('INSERT INTO answers (attempt_id, question_id, position, points_max) VALUES ($1, $2, $3, $4)', [a.id, picked[i].id, i + 1, picked[i].points]);
+    }
+    await t.query(`INSERT INTO events (attempt_id, event, detail) VALUES ($1, 'START', $2)`, [a.id, str(req.get('user-agent'), 200)]);
+    return a.id;
+  });
+  res.json({ ok: true, attemptId: id });
+});
+
+router.get('/attempt/:id', async (req, res) => {
+  const a = await checkDeadline(await myAttempt(req, req.params.id));
+  const qs = await db.many(
+    `SELECT an.position, an.body, an.points_max, q.question, q.topic FROM answers an JOIN questions q ON q.id = an.question_id
+      WHERE an.attempt_id = $1 ORDER BY an.position`, [a.id]);
+  res.json({
+    ok: true,
+    attempt: {
+      id: a.id, quizId: a.quiz_id, title: a.title, courseName: a.course_name, instructions: a.instructions, status: a.status,
+      deadline: a.deadline, serverNow: new Date(), focusWarnings: a.focus_warnings, allowedWarnings: a.allowed_warnings,
+      focusAction: a.focus_action, blockCopyPaste: a.block_copy_paste, endReason: a.end_reason,
+      questions: a.status === 'IN_PROGRESS' ? qs.map((r) => ({ position: r.position, question: r.question, topic: r.topic, points: Number(r.points_max), answer: r.body })) : [],
+    },
+  });
+});
+
+/** Saves the answers typed so far. { answers: { position: text } } */
+async function saveAnswers(a, answers) {
+  if (!answers || typeof answers !== 'object') return;
+  for (const [pos, text] of Object.entries(answers)) {
+    const p = Number(pos);
+    if (!Number.isInteger(p) || p < 1) continue;
+    await db.query(`UPDATE answers SET body = $3 WHERE attempt_id = $1 AND position = $2 AND grade_status = 'waiting'`, [a.id, p, str(text, 20000)]);
+  }
+}
+
+router.post('/attempt/:id/save', async (req, res) => {
+  const a = await checkDeadline(await myAttempt(req, req.params.id));
+  if (a.user_id !== req.user.id) throw fail(403, 'FORBIDDEN', 'Only the student can change these answers.');
+  if (a.status !== 'IN_PROGRESS') return res.json({ ok: true, status: a.status });
+  await saveAnswers(a, req.body && req.body.answers);
+  await db.query('UPDATE attempts SET last_seen = now() WHERE id = $1', [a.id]);
+  res.json({ ok: true, status: 'IN_PROGRESS', serverNow: new Date() });
+});
+
+/**
+ * The student left the quiz page (another tab, Alt+Tab, another window). The server keeps the count:
+ * each time away is one warning; after the allowed warnings the quiz is handed in, voided, or (record) just noted.
+ */
+router.post('/attempt/:id/leave', async (req, res) => {
+  const a = await checkDeadline(await myAttempt(req, req.params.id));
+  if (a.user_id !== req.user.id) throw fail(403, 'FORBIDDEN', 'Not your quiz.');
+  if (a.status !== 'IN_PROGRESS') return res.json({ ok: true, status: a.status });
+  const b = req.body || {};
+  const event = ['TAB_SWITCH', 'LEFT_WINDOW', 'AWAY_TOO_LONG'].includes(b.event) ? b.event : 'LEFT_WINDOW';
+  await saveAnswers(a, b.answers);
+  await db.query('UPDATE attempts SET left_count = left_count + 1, last_seen = now() WHERE id = $1', [a.id]);
+  if (a.focus_action === 'record') {
+    await db.query('INSERT INTO events (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, event, 'Recorded (allowed in this quiz)']);
+    return res.json({ ok: true, status: 'IN_PROGRESS', recorded: true });
+  }
+  if (a.focus_warnings >= a.allowed_warnings || event === 'AWAY_TOO_LONG') {
+    const voided = a.focus_action === 'void';
+    const reason = event === 'AWAY_TOO_LONG' ? 'Away from the quiz for too long' : 'Left the quiz page after ' + a.allowed_warnings + ' warning' + (a.allowed_warnings === 1 ? '' : 's');
+    await db.query('INSERT INTO events (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, event, voided ? 'Voided: ' + reason : 'Handed in: ' + reason]);
+    await worker.finishAttempt(a.id, voided ? 'VOIDED' : 'SUBMITTED', reason);
+    return res.json({ ok: true, status: voided ? 'VOIDED' : 'SUBMITTED', reason });
+  }
+  const used = a.focus_warnings + 1;
+  await db.query('UPDATE attempts SET focus_warnings = $2 WHERE id = $1', [a.id, used]);
+  await db.query('INSERT INTO events (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, event, 'Warning ' + used + ' of ' + a.allowed_warnings]);
+  res.json({ ok: true, status: 'IN_PROGRESS', warningsUsed: used, allowed: a.allowed_warnings });
+});
+
+router.post('/attempt/:id/submit', async (req, res) => {
+  const a = await myAttempt(req, req.params.id);
+  if (a.user_id !== req.user.id) throw fail(403, 'FORBIDDEN', 'Not your quiz.');
+  if (a.status === 'IN_PROGRESS') {
+    const late = a.deadline && new Date(a.deadline).getTime() + 60000 < Date.now();
+    if (!late) await saveAnswers(a, req.body && req.body.answers);
+    await worker.finishAttempt(a.id, 'SUBMITTED', late ? 'Time ran out' : req.body && req.body.auto ? 'Time ran out' : null);
+    worker.tick();
+  }
+  res.json({ ok: true });
+});
+
+// ───────── Results ─────────
+
+router.get('/result/:id', async (req, res) => {
+  const a = await checkDeadline(await myAttempt(req, req.params.id));
+  const staff = auth.isStaff(req.user);
+  const visible = staff || quizCore.resultsVisible(a);
+  const rows = await db.many(
+    `SELECT an.*, q.question, q.guided_answer, q.topic, q.qcode FROM answers an JOIN questions q ON q.id = an.question_id
+      WHERE an.attempt_id = $1 ORDER BY an.position`, [a.id]);
+  res.json({
+    ok: true,
+    result: {
+      id: a.id, title: a.title, courseName: a.course_name, status: a.status, endReason: a.end_reason, startedAt: a.started_at,
+      submittedAt: a.submitted_at, focusWarnings: a.focus_warnings, leftCount: a.left_count, visible, pending: a.pending,
+      scorePct: visible && a.score_pct !== null ? Number(a.score_pct) : null,
+      pointsEarned: visible && a.points_earned !== null ? Number(a.points_earned) : null,
+      pointsTotal: a.points_total !== null ? Number(a.points_total) : rows.reduce((s, r) => s + Number(r.points_max), 0),
+      answers: rows.map((r) => ({
+        id: r.id, position: r.position, question: r.question, topic: r.topic, answer: r.body, pointsMax: Number(r.points_max),
+        gradeStatus: r.grade_status,
+        pointsEarned: visible && r.points_earned !== null ? Number(r.points_earned) : null,
+        grading: visible ? r.grading : null,
+        masterComment: visible ? r.master_comment : null,
+        overridden: r.overridden, flagged: r.flagged, flagNote: r.flag_note,
+        guidedAnswer: visible && (a.show_guided || staff) && a.status !== 'IN_PROGRESS' ? r.guided_answer : null,
+      })),
+    },
+  });
+});
+
+router.post('/result/:id/flag', async (req, res) => {
+  const a = await myAttempt(req, req.params.id);
+  if (a.user_id !== req.user.id) throw fail(403, 'FORBIDDEN', 'Not your quiz.');
+  const b = req.body || {};
+  const note = str(b.note, 1000);
+  if (!note) throw fail(400, 'NOTE', 'Tell your quiz master why the grade should be checked.');
+  const r = await db.query(`UPDATE answers SET flagged = true, flag_note = $3, review_done = false WHERE attempt_id = $1 AND position = $2 AND grade_status = 'done' RETURNING id`,
+    [a.id, Number(b.position), note]);
+  if (!r.rows.length) throw fail(400, 'NOT_GRADED', 'This answer has not been graded yet.');
+  res.json({ ok: true });
+});
+
+module.exports = router;

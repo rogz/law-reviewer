@@ -1,0 +1,489 @@
+// Quiz master (and admin) pages: courses, question bank, rubrics, quizzes, results, review queue, AI and users.
+const express = require('express');
+const db = require('../db');
+const auth = require('../auth');
+const ai = require('../ai');
+const grading = require('../grading');
+const quizCore = require('../quiz');
+const worker = require('../worker');
+const { getSettings, saveSettings } = require('../settings');
+const { fail, str, int, bool, isUuid, randomCode, parseCsv, toCsv, emailOk } = require('../util');
+
+const router = express.Router();
+router.use(auth.requireRole('admin', 'master'));
+const adminOnly = auth.requireRole('admin');
+
+const need = async (sql, id, what) => {
+  if (!isUuid(id)) throw fail(404, 'NOT_FOUND', what + ' not found.');
+  const row = await db.one(sql, [id]);
+  if (!row) throw fail(404, 'NOT_FOUND', what + ' not found.');
+  return row;
+};
+const getCourse = (id) => need('SELECT * FROM courses WHERE id = $1', id, 'Course');
+const getQuestion = (id) => need('SELECT * FROM questions WHERE id = $1', id, 'Question');
+const getQuiz = (id) => need('SELECT q.*, c.name AS course_name FROM quizzes q JOIN courses c ON c.id = q.course_id WHERE q.id = $1', id, 'Quiz');
+
+async function uniqueJoinCode() {
+  for (;;) { const c = randomCode(6); if (!(await db.one('SELECT 1 FROM courses WHERE join_code = $1', [c]))) return c; }
+}
+
+// ───────── Overview ─────────
+
+router.get('/overview', async (req, res) => {
+  const n = await db.one(`SELECT
+      (SELECT count(*)::int FROM courses WHERE NOT archived) AS courses,
+      (SELECT count(*)::int FROM questions WHERE NOT archived) AS questions,
+      (SELECT count(*)::int FROM questions WHERE NOT archived AND rubric_status <> 'approved') AS unapproved,
+      (SELECT count(*)::int FROM quizzes WHERE published AND NOT archived) AS quizzes,
+      (SELECT count(*)::int FROM users WHERE role = 'student') AS students,
+      (SELECT count(*)::int FROM answers WHERE grade_status IN ('pending', 'grading')) AS grading,
+      (SELECT count(*)::int FROM answers WHERE grade_status = 'failed') AS failed,
+      (SELECT count(*)::int FROM answers WHERE (needs_review OR flagged) AND NOT review_done AND grade_status = 'done') AS review`);
+  res.json({ ok: true, counts: n, role: req.user.role });
+});
+
+// ───────── Courses ─────────
+
+router.get('/courses', async (req, res) => {
+  const rows = await db.many(`SELECT c.*,
+      (SELECT count(*)::int FROM questions q WHERE q.course_id = c.id AND NOT q.archived) AS questions,
+      (SELECT count(*)::int FROM questions q WHERE q.course_id = c.id AND NOT q.archived AND q.rubric_status = 'approved') AS ready,
+      (SELECT count(*)::int FROM enrollments e WHERE e.course_id = c.id) AS students,
+      (SELECT count(*)::int FROM quizzes z WHERE z.course_id = c.id AND NOT z.archived) AS quizzes
+    FROM courses c ORDER BY c.archived, c.name`);
+  res.json({ ok: true, courses: rows.map((c) => ({ id: c.id, name: c.name, description: c.description, joinCode: c.join_code, archived: c.archived,
+    questions: c.questions, ready: c.ready, students: c.students, quizzes: c.quizzes })) });
+});
+
+router.post('/courses', async (req, res) => {
+  const b = req.body || {};
+  const name = str(b.name, 160);
+  if (!name) throw fail(400, 'NAME', 'Give the course a name.');
+  if (b.id) {
+    await getCourse(b.id);
+    await db.query('UPDATE courses SET name = $2, description = $3, archived = $4 WHERE id = $1', [b.id, name, str(b.description, 2000), bool(b.archived, false)]);
+    return res.json({ ok: true, id: b.id });
+  }
+  const c = await db.one('INSERT INTO courses (name, description, join_code) VALUES ($1, $2, $3) RETURNING id', [name, str(b.description, 2000), await uniqueJoinCode()]);
+  res.json({ ok: true, id: c.id });
+});
+
+router.post('/courses/:id/new-code', async (req, res) => {
+  await getCourse(req.params.id);
+  const code = await uniqueJoinCode();
+  await db.query('UPDATE courses SET join_code = $2 WHERE id = $1', [req.params.id, code]);
+  res.json({ ok: true, joinCode: code });
+});
+
+router.get('/courses/:id/students', async (req, res) => {
+  await getCourse(req.params.id);
+  const rows = await db.many(`SELECT u.id, u.name, u.email, u.student_no, u.school, e.created_at FROM enrollments e JOIN users u ON u.id = e.user_id
+    WHERE e.course_id = $1 ORDER BY u.name`, [req.params.id]);
+  res.json({ ok: true, students: rows });
+});
+
+router.post('/courses/:id/remove-student', async (req, res) => {
+  await db.query('DELETE FROM enrollments WHERE course_id = $1 AND user_id = $2', [req.params.id, req.body && req.body.userId]);
+  res.json({ ok: true });
+});
+
+// ───────── Question bank ─────────
+
+const publicQuestion = (q) => ({
+  id: q.id, courseId: q.course_id, qcode: q.qcode, topic: q.topic, question: q.question, guidedAnswer: q.guided_answer, points: Number(q.points),
+  rubric: q.rubric, rubricStatus: q.rubric_status, rubricModel: q.rubric_model, archived: q.archived, updatedAt: q.updated_at,
+});
+
+router.get('/courses/:id/questions', async (req, res) => {
+  await getCourse(req.params.id);
+  const rows = await db.many('SELECT * FROM questions WHERE course_id = $1 ORDER BY archived, qcode', [req.params.id]);
+  res.json({ ok: true, questions: rows.map(publicQuestion) });
+});
+
+function cleanQuestion(b) {
+  const q = {
+    qcode: str(b.qcode, 60), topic: str(b.topic, 120), question: str(b.question, 20000), guided_answer: str(b.guidedAnswer, 30000),
+    points: Math.round(Math.max(0, Math.min(1000, Number(b.points) || 0)) * 100) / 100,
+  };
+  if (!q.question) throw fail(400, 'QUESTION', 'Type the question.');
+  if (!q.guided_answer) throw fail(400, 'GUIDED', 'Type the guided answer: the AI grades against it.');
+  if (!(q.points > 0)) throw fail(400, 'POINTS', 'Points must be more than 0.');
+  return q;
+}
+
+async function nextCode(courseId) {
+  const c = await getCourse(courseId);
+  const prefix = (c.name.match(/\b[A-Za-z0-9]/g) || ['Q']).join('').toUpperCase().slice(0, 4);
+  const n = (await db.one('SELECT count(*)::int AS n FROM questions WHERE course_id = $1', [courseId])).n;
+  for (let i = n + 1; ; i++) { const code = prefix + '-' + String(i).padStart(3, '0'); if (!(await db.one('SELECT 1 FROM questions WHERE course_id = $1 AND qcode = $2', [courseId, code]))) return code; }
+}
+
+router.post('/questions', async (req, res) => {
+  const b = req.body || {};
+  const q = cleanQuestion(b);
+  if (b.id) {
+    const old = await getQuestion(b.id);
+    const qcode = q.qcode || old.qcode;
+    if (await db.one('SELECT 1 FROM questions WHERE course_id = $1 AND qcode = $2 AND id <> $3', [old.course_id, qcode, old.id])) throw fail(409, 'CODE', 'Another question already uses the ID ' + qcode + '.');
+    // a changed question or guided answer needs its rubric checked again
+    const changed = old.question !== q.question || old.guided_answer !== q.guided_answer;
+    await db.query(`UPDATE questions SET qcode = $2, topic = $3, question = $4, guided_answer = $5, points = $6, updated_at = now(),
+        rubric_status = CASE WHEN $7 AND rubric_status = 'approved' THEN 'draft' ELSE rubric_status END WHERE id = $1`,
+      [old.id, qcode, q.topic, q.question, q.guided_answer, q.points, changed]);
+    return res.json({ ok: true, id: old.id, rubricNeedsCheck: changed && old.rubric_status === 'approved' });
+  }
+  await getCourse(b.courseId);
+  const qcode = q.qcode || await nextCode(b.courseId);
+  if (await db.one('SELECT 1 FROM questions WHERE course_id = $1 AND qcode = $2', [b.courseId, qcode])) throw fail(409, 'CODE', 'Another question already uses the ID ' + qcode + '.');
+  const row = await db.one(`INSERT INTO questions (course_id, qcode, topic, question, guided_answer, points) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+    [b.courseId, qcode, q.topic, q.question, q.guided_answer, q.points]);
+  res.json({ ok: true, id: row.id });
+});
+
+router.post('/questions/:id/archive', async (req, res) => {
+  const q = await getQuestion(req.params.id);
+  const used = await db.one('SELECT 1 FROM answers WHERE question_id = $1 LIMIT 1', [q.id]);
+  if (used || bool(req.body && req.body.archive, true) === false) {
+    await db.query('UPDATE questions SET archived = $2 WHERE id = $1', [q.id, bool(req.body && req.body.archive, true)]);
+    return res.json({ ok: true, archived: true });
+  }
+  await db.query('DELETE FROM questions WHERE id = $1', [q.id]);
+  res.json({ ok: true, deleted: true });
+});
+
+/** CSV columns (first row): QuestionID, Topic, Question, GuidedAnswer, Points. Names are matched loosely. */
+function readBankCsv(text) {
+  const rows = parseCsv(text);
+  if (rows.length < 2) throw fail(400, 'EMPTY', 'The file has no questions (the first row must be the column names).');
+  const head = rows[0].map((h) => String(h).toLowerCase().replace(/[^a-z]/g, ''));
+  const col = (...names) => head.findIndex((h) => names.includes(h));
+  const ci = { qcode: col('questionid', 'id', 'code', 'qid'), topic: col('topic', 'subtopic'), question: col('question', 'questions'),
+    guided: col('guidedanswer', 'answer', 'suggestedanswer', 'modelanswer', 'guided'), points: col('points', 'point', 'score', 'maxpoints') };
+  if (ci.question < 0 || ci.guided < 0) throw fail(400, 'COLUMNS', 'The first row needs at least the columns Question and GuidedAnswer.');
+  const out = [];
+  rows.slice(1).forEach((r, i) => {
+    const cell = (k) => (ci[k] >= 0 ? String(r[ci[k]] || '').trim() : '');
+    const item = { row: i + 2, qcode: cell('qcode'), topic: cell('topic'), question: cell('question'), guidedAnswer: cell('guided'), points: cell('points') || '10', problems: [] };
+    if (!item.question) item.problems.push('no question');
+    if (!item.guidedAnswer) item.problems.push('no guided answer');
+    if (!(Number(item.points) > 0)) item.problems.push('points must be a number above 0');
+    out.push(item);
+  });
+  return out;
+}
+
+router.post('/courses/:id/import', express.json({ limit: '10mb' }), async (req, res) => {
+  await getCourse(req.params.id);
+  const items = readBankCsv(req.body && req.body.csv);
+  const existing = new Set((await db.many('SELECT qcode FROM questions WHERE course_id = $1', [req.params.id])).map((r) => r.qcode));
+  const seen = new Set();
+  for (const it of items) {
+    if (it.qcode && seen.has(it.qcode)) it.problems.push('the ID ' + it.qcode + ' is used twice in the file');
+    if (it.qcode) seen.add(it.qcode);
+    it.update = !!it.qcode && existing.has(it.qcode);
+  }
+  const good = items.filter((i) => !i.problems.length);
+  if (!bool(req.body.save, false)) return res.json({ ok: true, preview: items, good: good.length });
+  let added = 0, updated = 0;
+  for (const it of good) {
+    const q = cleanQuestion(it);
+    if (it.update) {
+      await db.query(`UPDATE questions SET topic = $3, question = $4, guided_answer = $5, points = $6, updated_at = now(), archived = false,
+          rubric_status = CASE WHEN (question <> $4 OR guided_answer <> $5) AND rubric_status = 'approved' THEN 'draft' ELSE rubric_status END
+        WHERE course_id = $1 AND qcode = $2`, [req.params.id, it.qcode, q.topic, q.question, q.guided_answer, q.points]);
+      updated++;
+    } else {
+      await db.query(`INSERT INTO questions (course_id, qcode, topic, question, guided_answer, points) VALUES ($1, $2, $3, $4, $5, $6)`,
+        [req.params.id, it.qcode || await nextCode(req.params.id), q.topic, q.question, q.guided_answer, q.points]);
+      added++;
+    }
+  }
+  res.json({ ok: true, added, updated, skipped: items.length - good.length });
+});
+
+router.get('/courses/:id/questions.csv', async (req, res) => {
+  const c = await getCourse(req.params.id);
+  const rows = await db.many('SELECT * FROM questions WHERE course_id = $1 AND NOT archived ORDER BY qcode', [c.id]);
+  res.set('Content-Disposition', `attachment; filename="${c.name.replace(/[^\w -]/g, '')} questions.csv"`).type('text/csv')
+    .send(toCsv([['QuestionID', 'Topic', 'Question', 'GuidedAnswer', 'Points'], ...rows.map((q) => [q.qcode, q.topic, q.question, q.guided_answer, Number(q.points)])]));
+});
+
+// ───────── Rubrics ─────────
+
+router.post('/questions/:id/rubric/generate', async (req, res) => {
+  const q = await getQuestion(req.params.id);
+  try {
+    const r = await grading.makeRubric(q);
+    const model = r.provider === 'mock' ? 'test' : ai.PROVIDERS[r.provider].label + ' (' + r.model + ')';
+    await db.query(`UPDATE questions SET rubric = $2, rubric_status = 'draft', rubric_model = $3, updated_at = now() WHERE id = $1`, [q.id, JSON.stringify(r.rubric), model]);
+    res.json({ ok: true, rubric: r.rubric, model });
+  } catch (e) {
+    throw fail(502, 'AI', 'The AI could not make a rubric: ' + e.message);
+  }
+});
+
+router.post('/questions/:id/rubric', async (req, res) => {
+  const q = await getQuestion(req.params.id);
+  let rubric;
+  try { rubric = grading.normalizeRubric(req.body && req.body.rubric); } catch (e) { throw fail(400, 'RUBRIC', e.message); }
+  const status = bool(req.body.approve, false) ? 'approved' : 'draft';
+  await db.query('UPDATE questions SET rubric = $2, rubric_status = $3, updated_at = now() WHERE id = $1', [q.id, JSON.stringify(rubric), status]);
+  res.json({ ok: true, rubric, status });
+});
+
+// Try the rubric on a sample answer (nothing is saved)
+router.post('/questions/:id/test-grade', async (req, res) => {
+  const q = await getQuestion(req.params.id);
+  const rubric = req.body && req.body.rubric ? req.body.rubric : q.rubric;
+  if (!rubric) throw fail(400, 'NO_RUBRIC', 'Make the rubric first.');
+  try {
+    const r = await grading.gradeAnswer(q, rubric, str(req.body.answer, 20000), Number(q.points));
+    res.json({ ok: true, pointsEarned: r.pointsEarned, pointsMax: Number(q.points), grading: r.grading, gradedBy: r.gradedBy, needsReview: r.needsReview });
+  } catch (e) {
+    throw fail(502, 'AI', 'The AI could not grade it: ' + e.message);
+  }
+});
+
+// ───────── Quizzes ─────────
+
+router.get('/quizzes', async (req, res) => {
+  const rows = await db.many(`SELECT q.*, c.name AS course_name,
+      (SELECT count(*)::int FROM attempts a WHERE a.quiz_id = q.id) AS attempts,
+      (SELECT count(*)::int FROM attempts a WHERE a.quiz_id = q.id AND a.status = 'IN_PROGRESS') AS in_progress,
+      (SELECT round(avg(a.score_pct), 1) FROM attempts a WHERE a.quiz_id = q.id AND a.status = 'SUBMITTED' AND a.pending = 0) AS average
+    FROM quizzes q JOIN courses c ON c.id = q.course_id ORDER BY q.archived, c.name, q.created_at DESC`);
+  const out = [];
+  for (const q of rows) {
+    const pool = await quizCore.pool(q);
+    out.push({ ...quizCore.publicQuiz(q), attempts: q.attempts, inProgress: q.in_progress, average: q.average === null ? null : Number(q.average),
+      poolSize: pool.length, perStudent: quizCore.plannedCount(q, pool) });
+  }
+  res.json({ ok: true, quizzes: out });
+});
+
+router.post('/quizzes', async (req, res) => {
+  const b = req.body || {};
+  const v = quizCore.cleanQuiz(b);
+  if (!v.title) throw fail(400, 'TITLE', 'Give the quiz a title.');
+  if (v.opens_at && v.closes_at && v.closes_at <= v.opens_at) throw fail(400, 'WINDOW', 'The closing time must be after the opening time.');
+  const cols = Object.keys(v);
+  const vals = cols.map((k) => (k === 'topics' || k === 'topic_counts' ? JSON.stringify(v[k]) : v[k]));
+  if (b.id) {
+    await getQuiz(b.id);
+    await db.query(`UPDATE quizzes SET ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [b.id, ...vals]);
+    return res.json({ ok: true, id: b.id });
+  }
+  await getCourse(b.courseId);
+  const row = await db.one(`INSERT INTO quizzes (course_id, ${cols.join(', ')}) VALUES ($1, ${cols.map((k, i) => '$' + (i + 2)).join(', ')}) RETURNING id`, [b.courseId, ...vals]);
+  res.json({ ok: true, id: row.id });
+});
+
+router.post('/quizzes/:id/flags', async (req, res) => {
+  const q = await getQuiz(req.params.id);
+  const b = req.body || {};
+  if (b.published !== undefined) await db.query('UPDATE quizzes SET published = $2 WHERE id = $1', [q.id, bool(b.published, false)]);
+  if (b.archived !== undefined) await db.query('UPDATE quizzes SET archived = $2 WHERE id = $1', [q.id, bool(b.archived, false)]);
+  if (b.released !== undefined) await db.query('UPDATE quizzes SET released = $2 WHERE id = $1', [q.id, bool(b.released, false)]);
+  res.json({ ok: true });
+});
+
+router.post('/quizzes/:id/delete', async (req, res) => {
+  const q = await getQuiz(req.params.id);
+  const n = (await db.one('SELECT count(*)::int AS n FROM attempts WHERE quiz_id = $1', [q.id])).n;
+  if (n) throw fail(400, 'HAS_ATTEMPTS', 'Students have taken this quiz. Archive it instead, so their results are kept.');
+  await db.query('DELETE FROM quizzes WHERE id = $1', [q.id]);
+  res.json({ ok: true });
+});
+
+// ───────── Results ─────────
+
+const attemptRow = (a) => ({
+  id: a.id, userId: a.user_id, name: a.name, email: a.email, studentNo: a.student_no, status: a.status, startedAt: a.started_at,
+  submittedAt: a.submitted_at, endReason: a.end_reason, focusWarnings: a.focus_warnings, leftCount: a.left_count,
+  scorePct: a.score_pct === null ? null : Number(a.score_pct), pointsEarned: a.points_earned === null ? null : Number(a.points_earned),
+  pointsTotal: a.points_total === null ? null : Number(a.points_total), pending: a.pending, review: a.review || 0, failed: a.failed || 0,
+});
+
+router.get('/quizzes/:id/attempts', async (req, res) => {
+  const q = await getQuiz(req.params.id);
+  const rows = await db.many(`SELECT a.*, u.name, u.email, u.student_no,
+      (SELECT count(*)::int FROM answers an WHERE an.attempt_id = a.id AND (an.needs_review OR an.flagged) AND NOT an.review_done AND an.grade_status = 'done') AS review,
+      (SELECT count(*)::int FROM answers an WHERE an.attempt_id = a.id AND an.grade_status = 'failed') AS failed
+    FROM attempts a JOIN users u ON u.id = a.user_id WHERE a.quiz_id = $1 ORDER BY u.name, a.started_at`, [q.id]);
+  res.json({ ok: true, quiz: quizCore.publicQuiz(q), attempts: rows.map(attemptRow) });
+});
+
+router.get('/quizzes/:id/results.csv', async (req, res) => {
+  const q = await getQuiz(req.params.id);
+  const rows = await db.many(`SELECT a.*, u.name, u.email, u.student_no FROM attempts a JOIN users u ON u.id = a.user_id WHERE a.quiz_id = $1 ORDER BY u.name, a.started_at`, [q.id]);
+  res.set('Content-Disposition', `attachment; filename="${q.title.replace(/[^\w -]/g, '')} results.csv"`).type('text/csv').send(toCsv([
+    ['Name', 'Email', 'Student no.', 'Status', 'Started', 'Handed in', 'Points', 'Out of', 'Score %', 'Still grading', 'Warnings', 'Left the page', 'Note'],
+    ...rows.map((a) => [a.name, a.email, a.student_no || '', a.status, a.started_at, a.submitted_at || '', a.points_earned === null ? '' : Number(a.points_earned),
+      a.points_total === null ? '' : Number(a.points_total), a.score_pct === null ? '' : Number(a.score_pct), a.pending, a.focus_warnings, a.left_count, a.end_reason || '']),
+  ]));
+});
+
+router.get('/attempts/:id/events', async (req, res) => {
+  if (!isUuid(req.params.id)) throw fail(404, 'NOT_FOUND', 'Not found.');
+  const rows = await db.many('SELECT event, detail, at FROM events WHERE attempt_id = $1 ORDER BY at', [req.params.id]);
+  res.json({ ok: true, events: rows });
+});
+
+router.post('/attempts/:id/delete', async (req, res) => {
+  if (!isUuid(req.params.id)) throw fail(404, 'NOT_FOUND', 'Not found.');
+  await db.query('DELETE FROM attempts WHERE id = $1', [req.params.id]);
+  res.json({ ok: true });
+});
+
+// Hands in a quiz a student left open (it is graded as it is)
+router.post('/attempts/:id/hand-in', async (req, res) => {
+  if (!isUuid(req.params.id)) throw fail(404, 'NOT_FOUND', 'Not found.');
+  await worker.finishAttempt(req.params.id, 'SUBMITTED', 'Handed in by the quiz master');
+  worker.tick();
+  res.json({ ok: true });
+});
+
+const getAnswer = (id) => need('SELECT * FROM answers WHERE id = $1', id, 'Answer');
+
+router.post('/answers/:id/override', async (req, res) => {
+  const a = await getAnswer(req.params.id);
+  const b = req.body || {};
+  const pts = Number(b.points);
+  if (!Number.isFinite(pts) || pts < 0 || pts > Number(a.points_max)) throw fail(400, 'POINTS', 'Points must be from 0 to ' + Number(a.points_max) + '.');
+  await db.query(`UPDATE answers SET points_earned = $2, master_comment = $3, overridden = true, grade_status = 'done', review_done = true,
+      graded_at = coalesce(graded_at, now()), graded_by = coalesce(graded_by, 'quiz master') WHERE id = $1`, [a.id, Math.round(pts * 100) / 100, str(b.comment, 3000) || null]);
+  await worker.recalcAttempt(a.attempt_id);
+  res.json({ ok: true });
+});
+
+router.post('/answers/:id/accept', async (req, res) => {
+  const a = await getAnswer(req.params.id);
+  await db.query('UPDATE answers SET review_done = true, master_comment = coalesce($2, master_comment) WHERE id = $1', [a.id, str(req.body && req.body.comment, 3000) || null]);
+  res.json({ ok: true });
+});
+
+router.post('/answers/:id/regrade', async (req, res) => {
+  const a = await getAnswer(req.params.id);
+  const at = await db.one('SELECT status FROM attempts WHERE id = $1', [a.attempt_id]);
+  if (at.status !== 'SUBMITTED') throw fail(400, 'NOT_SUBMITTED', 'Only handed-in answers are graded.');
+  await db.query(`UPDATE answers SET grade_status = 'pending', next_try_at = now(), tries = 0, overridden = false, review_done = false, last_error = NULL WHERE id = $1`, [a.id]);
+  await worker.recalcAttempt(a.attempt_id);
+  worker.tick();
+  res.json({ ok: true });
+});
+
+router.get('/review', async (req, res) => {
+  const rows = await db.many(`SELECT an.id, an.position, an.points_earned, an.points_max, an.needs_review, an.flagged, an.flag_note, an.grading, an.grade_status, an.last_error,
+      a.id AS attempt_id, u.name, q.title, c.name AS course_name, qu.qcode
+    FROM answers an JOIN attempts a ON a.id = an.attempt_id JOIN users u ON u.id = a.user_id JOIN quizzes q ON q.id = a.quiz_id
+    JOIN courses c ON c.id = q.course_id JOIN questions qu ON qu.id = an.question_id
+    WHERE ((an.needs_review OR an.flagged) AND NOT an.review_done AND an.grade_status = 'done') OR an.grade_status = 'failed'
+    ORDER BY an.flagged DESC, a.submitted_at LIMIT 300`);
+  res.json({ ok: true, items: rows.map((r) => ({
+    id: r.id, attemptId: r.attempt_id, position: r.position, name: r.name, quiz: r.title, course: r.course_name, qcode: r.qcode,
+    pointsEarned: r.points_earned === null ? null : Number(r.points_earned), pointsMax: Number(r.points_max), status: r.grade_status,
+    why: r.grade_status === 'failed' ? 'The AI could not grade it: ' + (r.last_error || '') : r.flagged ? 'Student asked: ' + (r.flag_note || '')
+      : r.grading && r.grading.alternativeAnswer ? 'Possible alternative answer' : 'The AI was not sure',
+  })) });
+});
+
+// ───────── AI ─────────
+
+router.get('/ai', async (req, res) => {
+  const list = await ai.providerList();
+  const st = new Map(ai.status().map((s) => [s.id, s]));
+  const q = await db.one(`SELECT count(*) FILTER (WHERE grade_status = 'pending')::int AS waiting, count(*) FILTER (WHERE grade_status = 'grading')::int AS grading,
+      count(*) FILTER (WHERE grade_status = 'failed')::int AS failed,
+      count(*) FILTER (WHERE grade_status = 'done' AND graded_at > now() - interval '1 day')::int AS today FROM answers`);
+  const s = await getSettings();
+  res.json({ ok: true, queue: q, concurrency: s.aiConcurrency, providers: list.map((p) => ({ id: p.id, label: p.label, model: p.model, defaultModel: p.defaultModel,
+    configured: p.configured, keyEnv: p.keyEnv, getKey: p.getKey, coolingUntil: st.get(p.id).coolingUntil, lastError: st.get(p.id).lastError })) });
+});
+
+router.post('/ai/settings', adminOnly, async (req, res) => {
+  const b = req.body || {};
+  const patch = {};
+  if (Array.isArray(b.order)) patch.aiOrder = b.order.filter((p) => ai.PROVIDERS[p]);
+  if (b.models && typeof b.models === 'object') {
+    patch.aiModels = {};
+    for (const p of Object.keys(ai.PROVIDERS)) { const m = str(b.models[p], 120); if (m) patch.aiModels[p] = m; }
+  }
+  if (b.concurrency !== undefined) patch.aiConcurrency = int(b.concurrency, 2, 1, 5);
+  await saveSettings(patch);
+  res.json({ ok: true });
+});
+
+router.post('/ai/test', async (req, res) => {
+  const p = String(req.body && req.body.provider);
+  if (!ai.PROVIDERS[p]) throw fail(400, 'PROVIDER', 'Unknown provider.');
+  const t = Date.now();
+  try {
+    const r = await ai.chatJson([{ role: 'system', content: 'Reply with JSON only.' }, { role: 'user', content: 'Reply with {"ok": true, "answer": "the capital of the Philippines"}' }],
+      { only: p, maxTokens: 100 });
+    res.json({ ok: true, works: true, seconds: Math.round((Date.now() - t) / 100) / 10, reply: r.data });
+  } catch (e) {
+    res.json({ ok: true, works: false, error: e.message });
+  }
+});
+
+router.post('/ai/retry-failed', async (req, res) => {
+  const r = await db.query(`UPDATE answers SET grade_status = 'pending', next_try_at = now(), tries = 0 WHERE grade_status = 'failed' RETURNING attempt_id`);
+  for (const id of new Set(r.rows.map((x) => x.attempt_id))) await worker.recalcAttempt(id);
+  worker.tick();
+  res.json({ ok: true, count: r.rows.length });
+});
+
+// ───────── Users (admin) ─────────
+
+router.get('/users', adminOnly, async (req, res) => {
+  const rows = await db.many(`SELECT u.id, u.name, u.email, u.role, u.student_no, u.school, u.disabled, u.created_at,
+      (SELECT count(*)::int FROM attempts a WHERE a.user_id = u.id) AS attempts FROM users u ORDER BY u.role, u.name`);
+  res.json({ ok: true, users: rows, me: req.user.id });
+});
+
+router.post('/users', adminOnly, async (req, res) => {
+  const b = req.body || {};
+  const email = str(b.email, 200).toLowerCase();
+  if (!emailOk(email)) throw fail(400, 'EMAIL', 'Enter a valid email address.');
+  if (await db.one('SELECT 1 FROM users WHERE email = $1', [email])) throw fail(409, 'EXISTS', 'That email already has an account.');
+  const role = ['student', 'master'].includes(b.role) ? b.role : 'student';
+  const temp = randomCode(8);
+  await db.query(`INSERT INTO users (email, password_hash, name, role, must_change_password) VALUES ($1, $2, $3, $4, true)`,
+    [email, await auth.hashPassword(temp), str(b.name, 120) || email, role]);
+  res.json({ ok: true, tempPassword: temp });
+});
+
+router.post('/users/:id', adminOnly, async (req, res) => {
+  const u = await need('SELECT * FROM users WHERE id = $1', req.params.id, 'Account');
+  const b = req.body || {};
+  if (u.role === 'admin' || u.id === req.user.id) throw fail(400, 'ADMIN', 'The admin account cannot be changed here.');
+  if (b.action === 'reset') {
+    const temp = randomCode(8);
+    await db.query('UPDATE users SET password_hash = $2, must_change_password = true WHERE id = $1', [u.id, await auth.hashPassword(temp)]);
+    await db.query('DELETE FROM sessions WHERE user_id = $1', [u.id]);
+    return res.json({ ok: true, tempPassword: temp });
+  }
+  if (b.action === 'disable' || b.action === 'enable') {
+    await db.query('UPDATE users SET disabled = $2 WHERE id = $1', [u.id, b.action === 'disable']);
+    if (b.action === 'disable') await db.query('DELETE FROM sessions WHERE user_id = $1', [u.id]);
+    return res.json({ ok: true });
+  }
+  if (b.action === 'role' && ['student', 'master'].includes(b.role)) {
+    await db.query('UPDATE users SET role = $2 WHERE id = $1', [u.id, b.role]);
+    return res.json({ ok: true });
+  }
+  throw fail(400, 'ACTION', 'Unknown action.');
+});
+
+router.get('/settings', adminOnly, async (req, res) => {
+  const s = await getSettings();
+  res.json({ ok: true, settings: { siteName: s.siteName, studentSignup: s.studentSignup } });
+});
+
+router.post('/settings', adminOnly, async (req, res) => {
+  const b = req.body || {};
+  await saveSettings({ siteName: str(b.siteName, 80) || 'Law Reviewer', studentSignup: bool(b.studentSignup, true) });
+  res.json({ ok: true });
+});
+
+module.exports = router;

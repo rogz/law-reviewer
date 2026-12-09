@@ -1,0 +1,221 @@
+// Test of the whole site's server side with a throw-away in-memory database and a fake AI.
+// Run with: npm test   (TEST_DATABASE_URL=postgres://… to use a real, empty PostgreSQL database)
+process.env.ADMIN_EMAIL = 'admin@test.local';
+process.env.ADMIN_PASSWORD = 'admin-pass-1';
+['GEMINI_API_KEY', 'NVIDIA_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY'].forEach((k) => { delete process.env[k]; });
+const db = require('../src/db');
+const ai = require('../src/ai');
+const grading = require('../src/grading');
+const worker = require('../src/worker');
+const { createApp, ensureAdmin } = require('../server');
+
+let failures = 0;
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failures++; };
+
+// Fake AI: a rubric from the guided answer, and grading that gives "full" when the student's answer
+// contains the first word of the key point, "partial" for "maybe", else "none".
+let aiCalls = 0;
+let aiBroken = false;
+ai.setMock(async (messages) => {
+  aiCalls++;
+  if (aiBroken) throw new Error('provider down');
+  const sys = messages[0].content;
+  const user = messages[1].content;
+  if (sys.includes('preparing a grading rubric')) {
+    return { conclusion: 'The contract is valid.', key_points: [
+      { part: 'answer', point: 'Valid: says the contract is valid', weight: 20 },
+      { part: 'basis', point: 'Lex loci celebrationis governs formal validity (Art. 17)', weight: 50 },
+      { part: 'conclusion', point: 'Therefore enforceable here', weight: 30 },
+    ], alternatives: [] };
+  }
+  const ans = (/<student_answer>\n([\s\S]*)\n<\/student_answer>/.exec(user) || [])[1] || '';
+  const ids = [...user.matchAll(/^(K\d+) \[[^\]]+\]: (\S+)/gm)];
+  return {
+    key_points: ids.map(([, id, word]) => ({ id, credit: ans.toLowerCase().includes(word.toLowerCase().replace(/:$/, '')) ? 'full' : /maybe/i.test(ans) ? 'partial' : 'none', evidence: ans.slice(0, 40), comment: 'ok' })),
+    alac: { answer: 'a', basis: 'b', application: 'c', conclusion: 'd' }, strengths: ['s'], improvements: ['i'], feedback: 'Good effort.',
+    alternative_answer: /alternative/i.test(ans), confidence: 0.9,
+  };
+});
+
+function client(base) {
+  let cookie = '';
+  const call = async (path, body) => {
+    const res = await fetch(base + '/api' + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: cookie },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const sc = res.headers.get('set-cookie');
+    if (sc) cookie = sc.split(';')[0];
+    const ct = res.headers.get('content-type') || '';
+    return ct.includes('json') ? res.json() : { ok: res.ok, text: await res.text() };
+  };
+  return call;
+}
+
+(async () => {
+  await db.connect(process.env.TEST_DATABASE_URL ? { databaseUrl: process.env.TEST_DATABASE_URL } : { databaseUrl: '', dataDir: null });
+  await ensureAdmin();
+  const server = createApp().listen(0);
+  const BASE = 'http://localhost:' + server.address().port;
+  try {
+    // ── Scoring is worked out from the weights ──
+    const rub = grading.normalizeRubric({ key_points: [{ part: 'answer', point: 'a', weight: 20 }, { part: 'basis', point: 'b', weight: 80 }] });
+    const s = grading.score(rub, { key_points: [{ id: 'K1', credit: 'full' }, { id: 'K2', credit: 'partial' }] }, 10);
+    ok(s.pointsEarned === 6, 'score: full 20 + half of 80 = 60% of 10 points = 6');
+    ok(s.grading.alac.find((x) => x.part === 'basis').pct === 50 && s.grading.alac.find((x) => x.part === 'application').pct === null, 'ALAC parts: basis 50%, application not in rubric');
+    ok(ai.parseJsonReply('Sure!\n```json\n{"a": 1}\n```') && ai.parseJsonReply('Sure!\n```json\n{"a": 1}\n```').a === 1, 'JSON is read from a fenced reply');
+
+    // ── Sign in, course, bank ──
+    const admin = client(BASE);
+    ok((await admin('/auth/login', { email: 'admin@test.local', password: 'wrong' })).ok === false, 'wrong password refused');
+    ok((await admin('/auth/login', { email: 'admin@test.local', password: 'admin-pass-1' })).ok, 'admin signs in');
+    const c = await admin('/master/courses', { name: 'Private International Law' });
+    ok(c.ok, 'course created');
+    const courses = (await admin('/master/courses')).courses;
+    const joinCode = courses[0].joinCode;
+    ok(/^[A-Z2-9]{6}$/.test(joinCode), 'course has a join code');
+
+    const csv = 'QuestionID,Topic,Question,GuidedAnswer,Points\n' +
+      [1, 2, 3, 4, 5, 6].map((i) => `PIL-00${i},${i <= 3 ? 'Contracts' : 'Marriage'},"Question ${i}, with a comma?","Guided answer ${i}.",${i === 6 ? 20 : 10}`).join('\n') +
+      '\nPIL-BAD,Contracts,No answer here,,10\n';
+    const prev = await admin(`/master/courses/${c.id}/import`, { csv });
+    ok(prev.ok && prev.good === 6 && prev.preview.length === 7 && prev.preview[6].problems.length, 'CSV preview: 6 good, 1 with a problem');
+    const imp = await admin(`/master/courses/${c.id}/import`, { csv, save: true });
+    ok(imp.added === 6 && imp.skipped === 1, 'CSV import saves the 6 good questions');
+    const again = await admin(`/master/courses/${c.id}/import`, { csv, save: true });
+    ok(again.updated === 6 && again.added === 0, 'importing again updates by QuestionID');
+    let qs = (await admin(`/master/courses/${c.id}/questions`)).questions;
+    ok(qs.length === 6 && qs[0].qcode === 'PIL-001' && qs[0].question.includes(','), 'questions listed with their IDs');
+
+    // ── Rubrics ──
+    for (const q of qs) {
+      const g = await admin(`/master/questions/${q.id}/rubric/generate`, {});
+      if (!g.ok) ok(false, 'rubric generate: ' + g.error);
+    }
+    qs = (await admin(`/master/courses/${c.id}/questions`)).questions;
+    ok(qs.every((q) => q.rubricStatus === 'draft' && q.rubric.key_points.length === 3), 'rubrics generated as drafts');
+    const tg = await admin(`/master/questions/${qs[0].id}/test-grade`, { answer: 'Valid. Lex loci applies here. Therefore yes.' });
+    ok(tg.ok && tg.pointsEarned === 10, 'test grading a sample answer: full marks');
+    for (const q of qs.slice(0, 5)) await admin(`/master/questions/${q.id}/rubric`, { rubric: q.rubric, approve: true });
+    const bad = await admin(`/master/questions/${qs[0].id}/rubric`, { rubric: { key_points: [] } });
+    ok(!bad.ok, 'an empty rubric is refused');
+
+    // ── Quiz: draw 3 from the approved pool (5 approved; PIL-006 not approved) ──
+    const quiz = await admin('/master/quizzes', { courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, timeLimitMin: 30, focusWarnings: 2, focusAction: 'submit', published: true });
+    ok(quiz.ok, 'quiz saved');
+    const ql = (await admin('/master/quizzes')).quizzes[0];
+    ok(ql.poolSize === 5 && ql.perStudent === 3, 'pool counts only approved questions; 3 per student');
+
+    // ── Student ──
+    const stu = client(BASE);
+    ok((await stu('/auth/register', { name: 'Ana Santos', email: 'ana@test.local', password: 'student-pass' })).ok, 'student signs up');
+    ok(!(await stu('/student/start', { quizId: quiz.id })).ok, 'cannot start before joining the course');
+    ok((await stu('/student/join', { code: joinCode.toLowerCase() })).ok, 'joins with the code (any letter case)');
+    const home = await stu('/student/home');
+    ok(home.quizzes.length === 1 && home.quizzes[0].status === 'open', 'quiz shows on the dashboard');
+    const st = await stu('/student/start', { quizId: quiz.id });
+    ok(st.ok, 'quiz started');
+    const st2 = await stu('/student/start', { quizId: quiz.id });
+    ok(st2.attemptId === st.attemptId && st2.resumed, 'starting again resumes the same attempt');
+    let at = (await stu('/student/attempt/' + st.attemptId)).attempt;
+    ok(at.questions.length === 3 && !JSON.stringify(at).includes('Guided answer'), '3 questions drawn; guided answers never sent while taking it');
+    ok((await stu('/student/attempt/' + st.attemptId + '/save', { answers: { 1: 'draft text' } })).ok, 'draft saved');
+    at = (await stu('/student/attempt/' + st.attemptId)).attempt;
+    ok(at.questions[0].answer === 'draft text', 'draft comes back after reload');
+
+    // ── Alt-tab warnings: 2 warnings, the 3rd time hands it in ──
+    const l1 = await stu('/student/attempt/' + st.attemptId + '/leave', { event: 'TAB_SWITCH' });
+    ok(l1.status === 'IN_PROGRESS' && l1.warningsUsed === 1, 'first time away: warning 1 of 2');
+    const l2 = await stu('/student/attempt/' + st.attemptId + '/leave', { event: 'LEFT_WINDOW', answers: { 1: 'Valid. Lex loci governs. Therefore enforceable.', 2: 'maybe it is so', 3: '' } });
+    ok(l2.warningsUsed === 2, 'second time away: warning 2 of 2');
+    const l3 = await stu('/student/attempt/' + st.attemptId + '/leave', { event: 'TAB_SWITCH' });
+    ok(l3.status === 'SUBMITTED', 'third time away: quiz handed in');
+    ok((await stu('/student/attempt/' + st.attemptId + '/save', { answers: { 1: 'changed' } })).status === 'SUBMITTED', 'no more changes after hand-in');
+
+    // ── Grading ──
+    await worker.drain();
+    let r = (await stu('/student/result/' + st.attemptId)).result;
+    const byPos = Object.fromEntries(r.answers.map((a) => [a.position, a]));
+    ok(byPos[1].pointsEarned === byPos[1].pointsMax, 'answer 1 full marks');
+    ok(byPos[2].pointsEarned === byPos[2].pointsMax / 2, 'answer 2 ("maybe") half marks');
+    ok(byPos[3].pointsEarned === 0 && byPos[3].grading.blank, 'blank answer: 0, without asking the AI');
+    const total = r.answers.reduce((s2, a) => s2 + a.pointsMax, 0);
+    ok(r.scorePct === Math.round(((byPos[1].pointsMax + byPos[2].pointsMax / 2) * 100 / total) * 100) / 100, 'score is a percentage of total points: ' + r.scorePct + '%');
+    ok(r.answers.every((a) => a.guidedAnswer && a.guidedAnswer.startsWith('Guided')), 'guided answers shown after grading');
+    ok(r.answers[0].grading.alac.length === 4, 'ALAC breakdown present');
+
+    // ── Flag, review, override ──
+    ok((await stu('/student/result/' + st.attemptId + '/flag', { position: 2, note: 'I cited the right article.' })).ok, 'student flags an answer');
+    let rv = (await admin('/master/review')).items;
+    ok(rv.length === 1 && rv[0].why.includes('I cited'), 'flagged answer in the review queue');
+    ok((await admin('/master/answers/' + rv[0].id + '/override', { points: byPos[2].pointsMax, comment: 'Agreed.' })).ok, 'quiz master overrides the points');
+    r = (await stu('/student/result/' + st.attemptId)).result;
+    ok(r.answers.find((a) => a.position === 2).pointsEarned === byPos[2].pointsMax && r.answers.find((a) => a.position === 2).masterComment === 'Agreed.', 'override and comment shown to the student');
+    ok((await admin('/master/review')).items.length === 0, 'review queue empty again');
+
+    // ── AI down: retries, then the quiz master can see it ──
+    const st3 = await stu('/student/start', { quizId: quiz.id });
+    ok(st3.ok && st3.attemptId !== st.attemptId, 'second try started');
+    aiBroken = true;
+    await stu('/student/attempt/' + st3.attemptId + '/submit', { answers: { 1: 'Valid. Lex loci.', 2: 'Valid lex loci', 3: 'Valid three words' } });
+    await worker.tick(); await new Promise((res) => setTimeout(res, 200));
+    const pend = await db.one(`SELECT count(*)::int AS n FROM answers WHERE attempt_id = $1 AND grade_status = 'pending' AND tries = 1 AND next_try_at > now()`, [st3.attemptId]);
+    ok(pend.n === 3, 'AI down: answers wait for a retry');
+    r = (await stu('/student/result/' + st3.attemptId)).result;
+    ok(r.pending === 3, 'result page says answers are still being graded');
+    aiBroken = false;
+    await db.query(`UPDATE answers SET next_try_at = now() WHERE attempt_id = $1`, [st3.attemptId]);
+    await worker.drain();
+    r = (await stu('/student/result/' + st3.attemptId)).result;
+    ok(r.pending === 0 && r.answers.every((a) => a.gradeStatus === 'done'), 'graded once the AI is back');
+
+    // ── Void mode and time limit ──
+    await admin('/master/quizzes', { id: quiz.id, courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, focusWarnings: 0, focusAction: 'void', published: true });
+    const st4 = await stu('/student/start', { quizId: quiz.id });
+    const lv = await stu('/student/attempt/' + st4.attemptId + '/leave', { event: 'TAB_SWITCH' });
+    ok(lv.status === 'VOIDED', 'void mode with 0 warnings: leaving voids the quiz');
+    await admin('/master/quizzes', { id: quiz.id, courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, timeLimitMin: 1, focusAction: 'record', published: true });
+    const st5 = await stu('/student/start', { quizId: quiz.id });
+    const rec = await stu('/student/attempt/' + st5.attemptId + '/leave', { event: 'TAB_SWITCH' });
+    ok(rec.recorded && rec.status === 'IN_PROGRESS', 'record mode: leaving is only noted');
+    await db.query(`UPDATE attempts SET deadline = now() - interval '5 minutes' WHERE id = $1`, [st5.attemptId]);
+    await worker.tick();
+    ok((await db.one('SELECT status, end_reason FROM attempts WHERE id = $1', [st5.attemptId])).end_reason === 'Time ran out', 'time up: handed in automatically');
+
+    // ── Limits and permissions ──
+    await admin('/master/quizzes', { id: quiz.id, courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, maxAttempts: 1, published: true });
+    ok((await stu('/student/start', { quizId: quiz.id })).code === 'NO_TRIES', 'max tries enforced');
+    ok((await stu('/master/courses')).code === 'FORBIDDEN', 'students cannot open quiz-master pages');
+    const other = client(BASE);
+    await other('/auth/register', { name: 'Ben', email: 'ben@test.local', password: 'student-pass' });
+    ok((await other('/student/result/' + st.attemptId)).code === 'NOT_FOUND', "a student cannot see another student's result");
+    const csrf = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    ok(csrf.status === 403, 'posts from other sites are blocked');
+
+    // ── Manual release ──
+    await admin('/master/quizzes', { id: quiz.id, courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, releaseMode: 'manual', published: true });
+    r = (await stu('/student/result/' + st.attemptId)).result;
+    ok(!r.visible && r.scorePct === null && r.answers[0].grading === null && r.answers[0].guidedAnswer === null, 'manual release: scores hidden until released');
+    await admin('/master/quizzes/' + quiz.id + '/flags', { released: true });
+    ok((await stu('/student/result/' + st.attemptId)).result.visible, 'released: scores shown');
+
+    const exp = await fetch(BASE + '/api/master/quizzes/' + quiz.id + '/results.csv');
+    ok(exp.status === 401 || exp.status === 403, 'results CSV needs sign-in');
+    ok(aiCalls > 0, 'fake AI was used ' + aiCalls + ' times');
+
+    // ── Pages load ──
+    for (const p of ['/', '/student', '/master', '/quiz', '/result', '/assets/theme.css', '/assets/common.js']) {
+      const res = await fetch(BASE + p, { redirect: 'manual' });
+      ok(res.status === 200, 'page ' + p + ' loads');
+    }
+  } catch (e) {
+    console.error(e);
+    failures++;
+  } finally {
+    server.close();
+    await db.close();
+  }
+  console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
+  process.exit(failures ? 1 : 0);
+})();

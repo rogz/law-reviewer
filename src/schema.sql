@@ -1,0 +1,139 @@
+-- Law Reviewer: database schema (PostgreSQL 14+ or PGlite).
+-- Safe to run on every start: everything is "IF NOT EXISTS".
+
+CREATE TABLE IF NOT EXISTS users (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  email         text NOT NULL UNIQUE,            -- stored lower-case
+  password_hash text NOT NULL,
+  name          text NOT NULL,
+  role          text NOT NULL CHECK (role IN ('student', 'master', 'admin')), -- master = quiz master
+  student_no    text,
+  school        text,
+  must_change_password boolean NOT NULL DEFAULT false,
+  disabled      boolean NOT NULL DEFAULT false,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash text PRIMARY KEY,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key   text PRIMARY KEY,
+  value jsonb NOT NULL
+);
+
+-- A subject, e.g. Private International Law. Students join with the join code.
+CREATE TABLE IF NOT EXISTS courses (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name        text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  join_code   text NOT NULL UNIQUE,
+  archived    boolean NOT NULL DEFAULT false,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS enrollments (
+  course_id  uuid NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (course_id, user_id)
+);
+
+-- The question bank: essay questions with their guided answers and the grading rubric made from it.
+CREATE TABLE IF NOT EXISTS questions (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  course_id     uuid NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  qcode         text NOT NULL,                   -- the quiz master's own ID, e.g. PIL-001
+  topic         text NOT NULL DEFAULT '',
+  question      text NOT NULL,
+  guided_answer text NOT NULL,
+  points        numeric NOT NULL DEFAULT 10 CHECK (points > 0),
+  rubric        jsonb,                           -- see src/rubric.js
+  rubric_status text NOT NULL DEFAULT 'none' CHECK (rubric_status IN ('none', 'draft', 'approved')),
+  rubric_model  text,
+  archived      boolean NOT NULL DEFAULT false,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (course_id, qcode)
+);
+
+CREATE TABLE IF NOT EXISTS quizzes (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  course_id       uuid NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  title           text NOT NULL,
+  instructions    text NOT NULL DEFAULT '',
+  draw_count      integer NOT NULL DEFAULT 5,       -- questions per student, drawn at random from the pool
+  topics          jsonb NOT NULL DEFAULT '[]',      -- pool: only these topics (empty = whole bank)
+  topic_counts    jsonb NOT NULL DEFAULT '{}',      -- optional: { "Topic": n } instead of draw_count
+  time_limit_min  integer NOT NULL DEFAULT 0,       -- 0 = no limit
+  opens_at        timestamptz,
+  closes_at       timestamptz,
+  max_attempts    integer NOT NULL DEFAULT 0,       -- 0 = unlimited
+  focus_warnings  integer NOT NULL DEFAULT 2,       -- alt-tab / tab-switch warnings before focus_action
+  focus_action    text NOT NULL DEFAULT 'submit' CHECK (focus_action IN ('submit', 'void', 'record')),
+  block_copy_paste boolean NOT NULL DEFAULT true,
+  show_guided     boolean NOT NULL DEFAULT true,    -- show the guided answer on the result page
+  release_mode    text NOT NULL DEFAULT 'immediate' CHECK (release_mode IN ('immediate', 'manual')),
+  released        boolean NOT NULL DEFAULT false,
+  published       boolean NOT NULL DEFAULT false,
+  archived        boolean NOT NULL DEFAULT false,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS attempts (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  quiz_id        uuid NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+  user_id        uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status         text NOT NULL DEFAULT 'IN_PROGRESS' CHECK (status IN ('IN_PROGRESS', 'SUBMITTED', 'VOIDED')),
+  started_at     timestamptz NOT NULL DEFAULT now(),
+  deadline       timestamptz,
+  submitted_at   timestamptz,
+  last_seen      timestamptz NOT NULL DEFAULT now(),
+  focus_warnings integer NOT NULL DEFAULT 0,
+  left_count     integer NOT NULL DEFAULT 0,
+  end_reason     text,                              -- why it ended (time up, left the page, voided…)
+  points_earned  numeric,
+  points_total   numeric,
+  score_pct      numeric,
+  pending        integer NOT NULL DEFAULT 0         -- answers still being graded
+);
+CREATE INDEX IF NOT EXISTS attempts_quiz ON attempts (quiz_id);
+CREATE INDEX IF NOT EXISTS attempts_user ON attempts (user_id);
+
+CREATE TABLE IF NOT EXISTS answers (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  attempt_id    uuid NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,
+  question_id   uuid NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+  position      integer NOT NULL,
+  body          text NOT NULL DEFAULT '',
+  points_max    numeric NOT NULL,
+  points_earned numeric,
+  grade_status  text NOT NULL DEFAULT 'waiting' CHECK (grade_status IN ('waiting', 'pending', 'grading', 'done', 'failed')),
+  grading       jsonb,                              -- the AI's (or quiz master's) breakdown, see src/grading.js
+  graded_by     text,                               -- provider/model, or 'quiz master'
+  tries         integer NOT NULL DEFAULT 0,
+  next_try_at   timestamptz,
+  last_error    text,
+  overridden    boolean NOT NULL DEFAULT false,
+  master_comment text,
+  needs_review  boolean NOT NULL DEFAULT false,     -- AI unsure, or an alternative answer
+  flagged       boolean NOT NULL DEFAULT false,     -- the student asked for a review
+  flag_note     text,
+  review_done   boolean NOT NULL DEFAULT false,
+  graded_at     timestamptz,
+  UNIQUE (attempt_id, position)
+);
+CREATE INDEX IF NOT EXISTS answers_queue ON answers (grade_status, next_try_at);
+
+CREATE TABLE IF NOT EXISTS events (
+  id         bigserial PRIMARY KEY,
+  attempt_id uuid NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,
+  event      text NOT NULL,
+  detail     text NOT NULL DEFAULT '',
+  at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS events_attempt ON events (attempt_id);

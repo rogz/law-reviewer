@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Quiz master · {site}</title>
+<link rel="stylesheet" href="/assets/theme.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="cols">
+    <aside class="sidenav" id="side">
+      <div class="me"><b id="meName"></b><div class="small muted" id="meRole"></div></div>
+      <a href="#home" data-tab="home">Overview</a>
+      <a href="#courses" data-tab="courses">Courses</a>
+      <a href="#bank" data-tab="bank">Question bank <span class="badge grey" id="bUnapproved" hidden></span></a>
+      <a href="#quizzes" data-tab="quizzes">Quizzes</a>
+      <a href="#results" data-tab="results">Results</a>
+      <a href="#review" data-tab="review">Review queue <span class="badge" id="bReview" hidden></span></a>
+      <a href="#ai" data-tab="ai">AI grading</a>
+      <a href="#users" data-tab="users" class="admin-only">Accounts</a>
+      <a href="#settings" data-tab="settings" class="admin-only">Site settings</a>
+    </aside>
+    <div id="main" class="stack"></div>
+  </div>
+</main>
+<script src="/assets/common.js"></script>
+<script src="/assets/master.js"></script>
+</body>
+</html>

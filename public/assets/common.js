@@ -1,0 +1,169 @@
+/* Shared helpers for every page (same shape as Exam Wizard's). */
+(function () {
+  'use strict';
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  async function api(path, body, opts) {
+    const res = await fetch('/api' + path, {
+      method: body !== undefined ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: 'same-origin',
+      keepalive: !!(opts && opts.keepalive),
+    });
+    let data;
+    try { data = await res.json(); } catch (e) { data = { ok: false, error: 'The server did not answer properly. Try again.' }; }
+    if (!data.ok) {
+      if (data.code === 'SIGNED_OUT' && !(opts && opts.allowSignedOut)) { location.href = '/?next=' + encodeURIComponent(location.pathname + location.search + location.hash); }
+      const e = new Error(data.error || 'Something went wrong.');
+      e.code = data.code;
+      throw e;
+    }
+    return data;
+  }
+
+  let toastTimer;
+  function toast(msg, bad) {
+    let t = $('#toast');
+    if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+    t.textContent = msg; t.className = bad ? 'bad' : ''; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 6000 : 3000);
+  }
+
+  /** Opens a dialog. content: HTML string. Returns { el, close }. */
+  function dialog(title, content, { wide, buttons, locked, onClose } = {}) {
+    const ov = document.createElement('div');
+    ov.className = 'overlay';
+    ov.innerHTML = `<div class="dialog${wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="hd"><h2>${esc(title)}</h2>${locked ? '' : '<button type="button" class="x" aria-label="Close">×</button>'}</div>
+      <div class="bd">${content}</div>${buttons ? '<div class="ft"></div>' : ''}</div>`;
+    const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); if (onClose) onClose(); };
+    const onKey = (e) => { if (e.key === 'Escape' && !locked) close(); };
+    if (!locked) { $('.x', ov).onclick = close; ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); }); }
+    document.addEventListener('keydown', onKey);
+    (buttons || []).forEach((b) => {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'btn' + (b.primary ? ' primary' : '') + (b.danger ? ' danger' : ''); btn.textContent = b.label;
+      if (b.id) btn.id = b.id;
+      btn.onclick = async () => {
+        if (!b.onClick) return close();
+        btn.disabled = true;
+        try { const keep = await b.onClick(ov); if (keep !== true) close(); } catch (e) { toast(e.message, true); } finally { btn.disabled = false; }
+      };
+      $('.ft', ov).appendChild(btn);
+    });
+    document.body.appendChild(ov);
+    const first = $('input:not([type=hidden]), select, textarea', ov);
+    if (first) first.focus();
+    return { el: ov, close };
+  }
+
+  function confirmBox(title, text, okLabel, danger) {
+    return new Promise((resolve) => {
+      const d = dialog(title, `<p style="margin:0">${esc(text)}</p>`, {
+        buttons: [{ label: 'Cancel', onClick: () => resolve(false) }, { label: okLabel || 'OK', primary: !danger, danger, onClick: () => resolve(true) }],
+      });
+      $('.x', d.el).addEventListener('click', () => resolve(false));
+    });
+  }
+
+  const fmtDate = (d) => (d ? new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+  const toLocalInput = (d) => { if (!d) return ''; const x = new Date(d); const p = (n) => String(n).padStart(2, '0'); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}`; };
+  const fromLocalInput = (v) => (v ? new Date(v).toISOString() : null);
+  const pct = (n) => (n === null || n === undefined ? '—' : (Math.round(Number(n) * 10) / 10) + '%');
+  const pts = (n) => (n === null || n === undefined ? '—' : String(Math.round(Number(n) * 100) / 100));
+  const meterClass = (p) => (p === null || p === undefined ? '' : p >= 75 ? 'ok' : p >= 50 ? 'warn' : 'bad');
+
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); toast('Copied: ' + text); }
+    catch (e) { window.prompt('Copy this:', text); }
+  }
+
+  const homeFor = (u) => (u.role === 'student' ? '/student' : '/master');
+
+  /** Top bar with the site name and the signed-in user. */
+  function renderTopbar(me, site, links) {
+    const bar = document.createElement('header');
+    bar.className = 'topbar';
+    const words = String(site.name || '').trim().split(/\s+/);
+    const name = words.length > 1 ? esc(words.slice(0, -1).join(' ')) + ' <span class="accent">' + esc(words[words.length - 1]) + '</span>' : esc(site.name);
+    bar.innerHTML = `<a class="brand" href="${me ? homeFor(me) : '/'}"><img class="logo" src="/assets/logo.svg" alt="" width="30" height="30"><span class="name">${name}</span></a>
+      <div class="who">${me ? `<button type="button" class="me-btn" id="profileBtn" title="My profile"><span class="avatar-img initial" style="width:30px;height:30px;font-size:14px" aria-hidden="true">${esc(String(me.name || '?').charAt(0).toUpperCase())}</span><span class="me-text">${esc(me.name)}${me.role !== 'student' ? ' — ' + (me.role === 'admin' ? 'Admin' : 'Quiz master') : ''}</span></button>` : ''}</div>
+      <nav>${(links || []).map((l) => `<a href="${esc(l.href)}"${l.on ? ' class="on"' : ''}>${esc(l.label)}</a>`).join('')}
+      ${me ? '<button type="button" class="menu-btn" id="signOut">Sign out</button>' : ''}</nav>`;
+    document.body.prepend(bar);
+    const so = $('#signOut', bar);
+    if (so) so.onclick = async () => { await api('/auth/logout', {}); location.href = '/'; };
+    const pb = $('#profileBtn', bar);
+    if (pb) pb.onclick = () => openProfile(me);
+    document.title = document.title.replace('{site}', site.name);
+  }
+
+  function openProfile(me) {
+    dialog('My profile', `
+      <div class="field"><label for="pfName">Full name</label><input type="text" id="pfName" value="${esc(me.name)}"></div>
+      ${me.role === 'student' ? `<div class="field"><label for="pfNo">Student number (optional)</label><input type="text" id="pfNo" value="${esc(me.studentNo)}"></div>` : ''}
+      <div class="field"><label for="pfSchool">School / law school (optional)</label><input type="text" id="pfSchool" value="${esc(me.school)}"></div>
+      <p class="small muted" style="margin:0">Signed in as ${esc(me.email)}</p>
+      <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">Change password</summary>
+        <div class="field" style="margin-top:8px"><label for="pfOld">Current password</label><input type="password" id="pfOld" autocomplete="current-password"></div>
+        <div class="field"><label for="pfNew">New password</label><input type="password" id="pfNew" autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
+        <button type="button" class="btn small" id="pfPw">Change password</button></details>`, {
+      buttons: [{ label: 'Close' }, { label: 'Save profile', primary: true, onClick: async (ov) => {
+        await api('/auth/profile', { name: $('#pfName', ov).value, studentNo: $('#pfNo', ov) ? $('#pfNo', ov).value : '', school: $('#pfSchool', ov).value });
+        me.name = $('#pfName', ov).value; toast('Profile saved');
+      } }],
+    });
+    $('#pfPw').onclick = async () => {
+      try { await api('/auth/password', { current: $('#pfOld').value, password: $('#pfNew').value }); $('#pfOld').value = ''; $('#pfNew').value = ''; toast('Password changed'); }
+      catch (err) { toast(err.message, true); }
+    };
+  }
+
+  /** Loads the signed-in user; sends them to the right page if their role doesn't match. */
+  async function requireRole(roles) {
+    const r = await api('/auth/me', undefined, { allowSignedOut: true });
+    if (!r.user) { location.href = '/?next=' + encodeURIComponent(location.pathname + location.search + location.hash); throw new Error('signed out'); }
+    if (roles && !roles.includes(r.user.role)) { location.href = homeFor(r.user); throw new Error('wrong role'); }
+    if (r.user.mustChangePassword) setTimeout(chooseNewPassword, 300);
+    return r;
+  }
+
+  function chooseNewPassword() {
+    dialog('Choose your own password', `<p style="margin-top:0">You signed in with a temporary password. Choose your own password to continue.</p>
+      <div class="field"><label for="cnNew">New password</label><input type="password" id="cnNew" autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
+      <div class="field"><label for="cnAgain">Type it again</label><input type="password" id="cnAgain" autocomplete="new-password"></div>`, {
+      locked: true,
+      buttons: [{ label: 'Save password', primary: true, onClick: async (ov) => {
+        if ($('#cnNew', ov).value !== $('#cnAgain', ov).value) throw new Error('The two passwords are not the same.');
+        await api('/auth/password', { password: $('#cnNew', ov).value });
+        toast('Password saved');
+      } }],
+    });
+  }
+
+  /** The ALAC breakdown, key points and feedback of one graded answer (result page and quiz-master view). */
+  function gradingHtml(g, opts) {
+    if (!g) return '';
+    const o = opts || {};
+    const alac = (g.alac || []).map((p) => `<div class="part"><b><span>${esc(p.name)}</span><span>${p.pct === null ? '' : p.pct + '%'}</span></b>
+        ${p.pct === null ? '<div class="small muted">Not scored separately</div>' : `<div class="meter ${meterClass(p.pct)}"><i style="width:${p.pct}%"></i></div>`}
+        ${p.comment ? `<p>${esc(p.comment)}</p>` : ''}</div>`).join('');
+    const kps = (g.keyPoints || []).map((k) => `<li class="${esc(k.credit)}"><div><b>${esc(k.point)}</b>
+        <span class="small muted"> — ${k.credit === 'full' ? 'made' : k.credit === 'partial' ? 'partly made' : 'missing'}${o.weights ? ' · weight ' + esc(k.weight) : ''}</span>
+        ${k.evidence ? `<div class="ev">“${esc(k.evidence)}”</div>` : ''}${k.comment ? `<div class="small">${esc(k.comment)}</div>` : ''}</div></li>`).join('');
+    const list = (title, arr) => (arr && arr.length ? `<div><b class="small">${title}</b><ul style="margin:4px 0 0;padding-left:20px">${arr.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '');
+    return `<div class="stack" style="gap:12px">
+      <div class="alac">${alac}</div>
+      ${g.feedback ? `<div class="note info">${esc(g.feedback)}</div>` : ''}
+      <div><b class="small">Key points from the guided answer</b><ul class="kp" style="margin-top:6px">${kps}</ul></div>
+      <div class="grid2">${list('What you did well', g.strengths)}${list('How to improve', g.improvements)}</div>
+      ${o.staff && g.alternativeAnswer ? '<div class="note warn">The AI thinks this may be an alternative answer: check it.</div>' : ''}
+      ${o.staff && g.confidence !== null && g.confidence !== undefined ? `<div class="small muted">AI confidence: ${Math.round(g.confidence * 100)}%</div>` : ''}
+    </div>`;
+  }
+
+  window.App = { $, $$, esc, api, toast, dialog, confirmBox, fmtDate, toLocalInput, fromLocalInput, copyText, renderTopbar, requireRole, homeFor, pct, pts, meterClass, gradingHtml };
+})();

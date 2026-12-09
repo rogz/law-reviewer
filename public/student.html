@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>My quizzes · {site}</title>
+<link rel="stylesheet" href="/assets/theme.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="cols">
+    <aside class="sidenav" id="side">
+      <div class="me"><b id="meName"></b><div class="small muted">Student</div></div>
+      <a href="#quizzes" data-tab="quizzes">My quizzes</a>
+      <a href="#results" data-tab="results">My results</a>
+      <a href="#courses" data-tab="courses">My courses</a>
+    </aside>
+    <div class="stack">
+      <section id="tab-quizzes" class="stack"></section>
+      <section id="tab-results" hidden></section>
+      <section id="tab-courses" hidden></section>
+    </div>
+  </div>
+</main>
+<script src="/assets/common.js"></script>
+<script src="/assets/student.js"></script>
+</body>
+</html>

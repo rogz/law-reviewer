@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>{site}</title>
+<meta name="description" content="Essay quizzes for law students, graded against guided answers with ALAC feedback.">
+<link rel="stylesheet" href="/assets/theme.css">
+<style>
+  .topbar nav { margin-left: auto; }
+  .topbar #toSignIn { align-self: stretch; display: flex; align-items: center; background: var(--red); color: #fff; padding: 0 24px; font-weight: 700; margin-left: 10px; }
+  .topbar #toSignIn:hover { background: #c20e24; text-decoration: none; }
+  @media (max-width: 640px) { .topbar nav a:not(#toSignIn) { display: none; } }
+
+  .band { background: var(--panel-alt); }
+  .band .inner, .section { max-width: 1180px; margin: 0 auto; padding: 56px max(20px, env(safe-area-inset-right, 0px)) 56px max(20px, env(safe-area-inset-left, 0px)); }
+  .band .inner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 56px; align-items: start; }
+  @media (max-width: 900px) { .band .inner { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-top: 36px; } }
+  .kicker { font-weight: 700; font-size: 15px; margin-bottom: 14px; }
+  .statement { font-size: clamp(32px, 4.6vw, 56px); line-height: 1.04; font-weight: 700; letter-spacing: -0.035em; margin: 0 0 20px; max-width: 14ch; }
+  .lede { font-size: 19px; line-height: 1.45; max-width: 44ch; margin: 0 0 28px; letter-spacing: -0.01em; }
+  .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 32px; max-width: 520px; }
+  @media (max-width: 520px) { .twocol { grid-template-columns: 1fr; } }
+
+  .auth { background: #fff; box-shadow: 0 8px 28px rgba(0, 0, 0, .12); }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .tabs button { flex: 1; padding: 16px; border: 0; background: #fff; font: 700 15px var(--font); color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; }
+  .tabs button.on { color: #000; border-bottom-color: var(--red); }
+  .auth .bd { padding: 22px; }
+
+  .section h2 { font-size: clamp(26px, 3vw, 36px); letter-spacing: -0.03em; margin: 0 0 28px; max-width: 22ch; line-height: 1.1; }
+  .steps3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+  @media (max-width: 860px) { .steps3 { grid-template-columns: minmax(0, 1fr); } }
+  .steps3 > div { border-top: 1px solid #000; padding-top: 16px; }
+  .steps3 .n { font-size: 44px; font-weight: 700; color: var(--red); letter-spacing: -0.04em; line-height: 1; margin-bottom: 12px; }
+  .steps3 h3 { font-size: 20px; margin-bottom: 6px; }
+  .steps3 p { margin: 0; color: var(--muted); line-height: 1.5; }
+
+  .quote { border-top: 1px solid #000; }
+  .quote p { font-size: clamp(22px, 2.6vw, 32px); line-height: 1.25; font-weight: 700; letter-spacing: -0.025em; max-width: 30ch; margin: 0; }
+  .quote p span { text-decoration: underline; text-decoration-color: var(--red); text-underline-offset: 6px; text-decoration-thickness: 2px; }
+
+  footer.site { background: #000; color: #fff; }
+  footer.site .inner { max-width: 1180px; margin: 0 auto; padding: 28px 20px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 14px; }
+  footer.site b { font-size: 17px; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><img class="logo" src="/assets/logo.svg" alt="" width="38" height="38"><span class="name">{site}</span></a>
+  <nav><a href="#how">How it works</a><a href="#courses">Courses</a><a href="#signin" id="toSignIn">Sign in</a></nav>
+</header>
+
+<section class="band" id="signin"><div class="inner">
+  <div>
+    <div class="kicker">Bar-style essay reviewer</div>
+    <h1 class="statement">Practice the essays. Get graded like the bar.</h1>
+    <p class="lede">Answer essay questions drawn from your course's question bank. Each answer is checked against the guided answer, with a score and feedback on your Answer, Legal basis, Application and Conclusion.</p>
+    <div class="kicker" id="courses">Courses</div>
+    <ul class="underscore-list twocol" id="courseList"><li>Private International Law</li><li>Commercial Law 2</li><li>Election Law</li></ul>
+  </div>
+  <div class="auth">
+    <div class="tabs" role="tablist"><button type="button" class="on" id="tabIn" role="tab">Sign in</button><button type="button" id="tabUp" role="tab">Create account</button></div>
+    <div class="bd">
+      <form id="formIn">
+        <div class="field"><label for="inEmail">Email</label><input type="email" id="inEmail" autocomplete="username" required></div>
+        <div class="field"><label for="inPw">Password</label><input type="password" id="inPw" autocomplete="current-password" required></div>
+        <button class="btn primary big" style="width:100%">Sign in</button>
+        <p class="small muted" style="margin:12px 0 0">Forgot your password? Ask your quiz master to reset it.</p>
+      </form>
+      <form id="formUp" hidden>
+        <div class="field"><label for="upName">Full name</label><input type="text" id="upName" autocomplete="name" required></div>
+        <div class="field"><label for="upEmail">Email</label><input type="email" id="upEmail" autocomplete="email" required></div>
+        <div class="field"><label for="upPw">Password</label><input type="password" id="upPw" autocomplete="new-password" required><div class="hint">At least 8 characters.</div></div>
+        <div class="field"><label for="upCode">Course join code (optional)</label><input type="text" id="upCode" autocomplete="off" placeholder="e.g. K7PQ2M"><div class="hint">From your quiz master. You can add courses later too.</div></div>
+        <button class="btn primary big" style="width:100%">Create account</button>
+      </form>
+      <p class="note warn" id="closedNote" hidden style="margin:0">Sign-up is closed. Ask your quiz master for an account.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="section" id="how">
+  <h2>Write like an examinee. Learn from every answer.</h2>
+  <div class="steps3">
+    <div><div class="n">01</div><h3>Join your course</h3><p>Type the join code from your quiz master. Each quiz draws a new set of questions from the bank, so every try is different.</p></div>
+    <div><div class="n">02</div><h3>Answer the essays</h3><p>Write in ALAC form against the clock. Stay on the quiz page: leaving it for another tab or app gives you a warning.</p></div>
+    <div><div class="n">03</div><h3>Read your feedback</h3><p>See your score per question and overall, which key points you made or missed, and the guided answer.</p></div>
+  </div>
+</section>
+
+<section class="section quote" style="padding-top:40px">
+  <p>Every answer is graded against your quiz master's <span>guided answer</span>, and your quiz master can review any grade you question.</p>
+</section>
+
+<footer class="site"><div class="inner"><b>{site}</b><span>Essays graded with the help of AI · Reviewed by your quiz master</span></div></footer>
+<script src="/assets/common.js"></script>
+<script>
+(function () {
+  const { $, api, toast, esc } = App;
+  const next = new URLSearchParams(location.search).get('next');
+  const go = (u) => { location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : App.homeFor(u); };
+  const closed = () => $('#closedNote').dataset.closed === '1';
+  const show = (up) => { $('#formIn').hidden = up; $('#formUp').hidden = !up || closed(); $('#closedNote').hidden = !up || !closed(); $('#tabIn').classList.toggle('on', !up); $('#tabUp').classList.toggle('on', up); };
+  $('#tabIn').onclick = () => show(false);
+  $('#tabUp').onclick = () => show(true);
+  api('/auth/me', undefined, { allowSignedOut: true }).then((r) => {
+    if (r.user) return go(r.user);
+    if (!r.site.studentSignup) $('#closedNote').dataset.closed = '1';
+    const j = new URLSearchParams(location.search).get('join');
+    if (j) { $('#upCode').value = j; show(true); }
+  }).catch(() => {});
+  api('/auth/courses', undefined, { allowSignedOut: true }).then((r) => {
+    if (r.courses.length) $('#courseList').innerHTML = r.courses.map((c) => '<li>' + esc(c) + '</li>').join('');
+  }).catch(() => {});
+  $('#formIn').onsubmit = async (e) => {
+    e.preventDefault();
+    try { const r = await api('/auth/login', { email: $('#inEmail').value, password: $('#inPw').value }); go(r.user); } catch (err) { toast(err.message, true); }
+  };
+  $('#formUp').onsubmit = async (e) => {
+    e.preventDefault();
+    try { const r = await api('/auth/register', { name: $('#upName').value, email: $('#upEmail').value, password: $('#upPw').value, joinCode: $('#upCode').value }); go(r.user); } catch (err) { toast(err.message, true); }
+  };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Quiz · {site}</title>
+<link rel="stylesheet" href="/assets/theme.css">
+<style>
+  .quizbar { background: var(--bar); color: #fff; position: sticky; top: 0; z-index: 30; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+  .quizbar .inner { max-width: 1000px; margin: 0 auto; padding: 8px 16px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .quizbar .title { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 14px; background: rgba(255,255,255,.14); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .pill.timer { font-variant-numeric: tabular-nums; font-size: 15px; }
+  .pill.timer.low { background: #f2c14e; color: #3f0d15; }
+  .pill.warn { background: #f2c14e; color: #3f0d15; }
+  .qwrap { max-width: 1000px; margin: 0 auto; padding: 18px 16px 60px; }
+  .qnav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .qnav button { min-width: 38px; height: 36px; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; font: 600 14px var(--font); cursor: pointer; color: var(--text); }
+  .qnav button.done { background: var(--ok-bg); border-color: #b9dcc0; color: var(--ok); }
+  .qnav button.on { background: var(--bar); border-color: var(--bar); color: #fff; }
+  textarea.essay { min-height: 320px; font: 15px/1.6 Georgia, "Times New Roman", serif; padding: 12px; }
+  .warnbox { max-width: 520px; text-align: center; }
+  .warnbox .icon { font-size: 40px; line-height: 1; margin-bottom: 8px; color: #c98a12; }
+  .rules li { margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<!-- Rules screen -->
+<main class="wrap" id="screen-rules" hidden style="max-width:760px">
+  <div class="panel">
+    <div class="hd"><h2 id="rTitle"></h2><span class="tag" id="rCourse"></span></div>
+    <div class="bd">
+      <div class="statgrid" style="margin-bottom:14px">
+        <div class="stat"><b id="rCount"></b><span>Essay questions</span></div>
+        <div class="stat"><b id="rTime"></b><span>Time limit</span></div>
+        <div class="stat"><b id="rTries"></b><span>Tries used</span></div>
+      </div>
+      <div id="rInstr" class="note info pre" hidden style="margin-bottom:14px"></div>
+      <h3>Rules</h3>
+      <ul class="rules">
+        <li id="ruleFocus"></li>
+        <li id="ruleCopy"></li>
+        <li><b>Your answers are saved as you type.</b> If your browser closes, open the quiz again to continue (the timer keeps running).</li>
+        <li><b>Write in ALAC form:</b> Answer, Legal basis, Application, Conclusion. You are graded against the guided answer.</li>
+      </ul>
+      <label class="check"><input type="checkbox" id="agree"> <span id="agreeText">I have read the rules.</span></label>
+      <div class="row" style="margin-top:14px"><button class="btn primary big" id="startBtn" disabled>Start quiz</button><a class="btn" href="/student">Back</a></div>
+      <div class="note bad" id="rBlocked" hidden style="margin-top:12px"></div>
+    </div>
+  </div>
+</main>
+
+<!-- Quiz -->
+<div id="screen-quiz" hidden>
+  <div class="quizbar"><div class="inner">
+    <span class="title" id="qTitle"></span>
+    <span class="pill" id="saveState">✓ Saved</span>
+    <span class="pill" id="warnPill" hidden></span>
+    <span class="pill timer" id="timer" hidden></span>
+  </div></div>
+  <div class="qwrap">
+    <div class="qnav" id="qnav"></div>
+    <div class="panel">
+      <div class="hd"><h3 id="qHead"></h3><span class="small muted" id="qPoints"></span></div>
+      <div class="bd">
+        <div class="qtext" id="qText"></div>
+        <label for="essay" style="margin-top:16px">Your answer</label>
+        <textarea class="essay" id="essay" spellcheck="true" placeholder="Answer: …&#10;Legal basis: …&#10;Application: …&#10;Conclusion: …"></textarea>
+        <div class="row" style="justify-content:space-between;margin-top:6px"><span class="small muted" id="wordCount"></span></div>
+      </div>
+    </div>
+    <div class="row" style="justify-content:space-between;margin-top:14px">
+      <button class="btn" id="prevBtn">← Previous</button>
+      <div class="row"><button class="btn" id="nextBtn">Next →</button><button class="btn primary" id="submitBtn">Hand in quiz</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- Finished -->
+<main class="wrap" id="screen-done" hidden style="max-width:640px">
+  <div class="panel"><div class="bd" style="text-align:center;padding:30px">
+    <div style="font-size:44px" id="doneIcon">✓</div>
+    <h2 id="doneTitle">Quiz handed in</h2>
+    <p id="doneText" class="muted">Your answers are being graded. This usually takes a minute or two.</p>
+    <div class="row" style="justify-content:center"><a class="btn primary" id="doneResult" href="#">See my result</a><a class="btn" href="/student">My quizzes</a></div>
+  </div></div>
+</main>
+
+<!-- Warning after leaving the quiz page -->
+<div class="overlay" id="warnModal" hidden style="align-items:center">
+  <div class="dialog warnbox" role="alertdialog" aria-modal="true" aria-labelledby="warnTitle">
+    <div class="bd" style="padding:24px">
+      <div class="icon">⚠</div>
+      <h2 id="warnTitle">You left the quiz</h2>
+      <p id="warnReason"></p>
+      <p><b id="warnNext"></b></p>
+      <button class="btn primary big" id="warnOk">Back to my quiz</button>
+    </div>
+  </div>
+</div>
+<script src="/assets/common.js"></script>
+<script src="/assets/quiz.js"></script>
+</body>
+</html>
