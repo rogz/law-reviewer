@@ -95,7 +95,9 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   quiz master pages, in a browser with the fake AI). First commit made on the owner's PC.
 - Pushed to GitHub (`main`). The first Actions run passed the tests; the deploy step was skipped because the repo has no
   `SSH_HOST` secret yet. Browser tests added (see Code).
-- **Not yet done**: repo secrets; Neon database; AI keys; running
+- Owner has added the repo secrets, made the Neon project, and has Gemini, Groq and OpenRouter keys (setup-shared.sh now
+  also asks for the OpenRouter key).
+- **Not yet done**: first deploy; running
   `setup-shared.sh`; testing with a real AI key (check the Gemini model name); real course content.
 
 ## Ideas not built yet

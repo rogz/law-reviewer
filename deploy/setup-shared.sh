@@ -56,6 +56,8 @@ if [ ! -f "$BASE/.env" ]; then
   read -rs NVIDIA_API_KEY </dev/tty; echo
   echo "Paste your Groq API key (console.groq.com/keys), or press Enter to skip:"
   read -rs GROQ_API_KEY </dev/tty; echo
+  echo "Paste your OpenRouter API key (openrouter.ai/keys), or press Enter to skip:"
+  read -rs OPENROUTER_API_KEY </dev/tty; echo
   ( umask 077; cat > "$BASE/.env" <<EOF
 DOMAIN=$DOMAIN
 PORT=$port
@@ -69,10 +71,10 @@ NODE_ENV=production
 GEMINI_API_KEY=$GEMINI_API_KEY
 NVIDIA_API_KEY=$NVIDIA_API_KEY
 GROQ_API_KEY=$GROQ_API_KEY
-OPENROUTER_API_KEY=
+OPENROUTER_API_KEY=$OPENROUTER_API_KEY
 EOF
   )
-  unset DATABASE_URL ADMIN_PASSWORD GEMINI_API_KEY NVIDIA_API_KEY GROQ_API_KEY
+  unset DATABASE_URL ADMIN_PASSWORD GEMINI_API_KEY NVIDIA_API_KEY GROQ_API_KEY OPENROUTER_API_KEY
   echo "Saved to $BASE/.env (only you can read it). Law Reviewer will use local port $port."
   echo "To add or change an AI key later: nano ~/law-reviewer/.env, then: sudo systemctl restart law-reviewer"
 fi
