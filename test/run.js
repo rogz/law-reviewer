@@ -16,7 +16,8 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failure
 // contains the first word of the key point, "partial" for "maybe", else "none".
 let aiCalls = 0;
 let aiBroken = false;
-ai.setMock(async (messages) => {
+const aiCallsMockHolder = {};
+ai.setMock(aiCallsMockHolder.fn = async (messages) => {
   aiCalls++;
   if (aiBroken) throw new Error('provider down');
   const sys = messages[0].content;
@@ -299,6 +300,38 @@ function client(base) {
     const exp = await fetch(BASE + '/api/master/quizzes/' + quiz.id + '/results.csv');
     ok(exp.status === 401 || exp.status === 403, 'results CSV needs sign-in');
     ok(aiCalls > 0, 'fake AI was used ' + aiCalls + ' times');
+
+    // ── A provider retires its model: the site finds a current free one by itself ──
+    {
+      const realFetch = global.fetch, savedMock = aiCallsMockHolder.fn;
+      ai.setMock(null);
+      process.env.GEMINI_API_KEY = 'test-key'; process.env.GROQ_API_KEY = 'test-key';
+      await require('../src/settings').saveSettings({ aiOrder: ['gemini', 'groq'], aiModels: { gemini: 'gemini-2.5-flash' } });
+      const calls = [];
+      global.fetch = async (url, opts) => {
+        const body = opts && opts.body ? JSON.parse(opts.body) : null;
+        calls.push([String(url), body && body.model]);
+        const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+        if (String(url).endsWith('/openai/models')) return json(200, { data: [{ id: 'models/gemini-2.5-flash' }, { id: 'models/gemini-3.5-flash-lite' }, { id: 'models/text-embedding-004' }] });
+        if (String(url).includes('generativelanguage') && body.model === 'gemini-2.5-flash') {
+          return json(404, [{ error: { code: 404, message: 'This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features.' } }]);
+        }
+        if (String(url).includes('generativelanguage')) return json(200, { choices: [{ message: { content: '{"ok": true}' } }] });
+        if (String(url).endsWith('/v1/models')) return json(200, { data: [{ id: 'openai/gpt-oss-120b' }, { id: 'whisper-large-v3' }] });
+        if (body.response_format) return json(400, { error: { message: 'response_format json_object is not supported for this model' } });
+        return json(200, { choices: [{ message: { content: '```json\n{"ok": true}\n```' } }] });
+      };
+      try {
+        const g = await ai.chatJson([{ role: 'system', content: 's' }, { role: 'user', content: 'u' }], { only: 'gemini' });
+        ok(g.model === 'gemini-3.5-flash-lite', 'retired Gemini model: switched to the one Google suggests (' + g.model + ')');
+        ok((await require('../src/settings').getSettings()).aiModels.gemini === 'gemini-3.5-flash-lite', 'the new model is saved for next time');
+        ok(ai.status().find((x) => x.id === 'gemini').switched.from === 'gemini-2.5-flash', 'the AI grading page shows the switch');
+        const q2 = await ai.chatJson([{ role: 'system', content: 's' }, { role: 'user', content: 'u' }], { only: 'groq' });
+        ok(q2.model === 'openai/gpt-oss-120b' && q2.data.ok, 'Groq: works with its current model, even without JSON mode');
+      } catch (e) { ok(false, 'model switching: ' + e.message); }
+      global.fetch = realFetch; ai.setMock(savedMock);
+      delete process.env.GEMINI_API_KEY; delete process.env.GROQ_API_KEY;
+    }
 
     // ── Pages load ──
     for (const p of ['/', '/student', '/master', '/quiz', '/result', '/assets/theme.css', '/assets/common.js']) {

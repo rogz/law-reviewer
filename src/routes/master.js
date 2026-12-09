@@ -422,7 +422,7 @@ router.get('/ai', async (req, res) => {
       count(*) FILTER (WHERE grade_status = 'done' AND graded_at > now() - interval '1 day')::int AS today FROM answers`);
   const s = await getSettings();
   res.json({ ok: true, queue: q, concurrency: s.aiConcurrency, providers: list.map((p) => ({ id: p.id, label: p.label, model: p.model, defaultModel: p.defaultModel,
-    configured: p.configured, keyEnv: p.keyEnv, getKey: p.getKey, coolingUntil: st.get(p.id).coolingUntil, lastError: st.get(p.id).lastError })) });
+    configured: p.configured, keyEnv: p.keyEnv, getKey: p.getKey, coolingUntil: st.get(p.id).coolingUntil, lastError: st.get(p.id).lastError, switched: st.get(p.id).switched })) });
 });
 
 router.post('/ai/settings', adminOnly, async (req, res) => {
@@ -431,7 +431,11 @@ router.post('/ai/settings', adminOnly, async (req, res) => {
   if (Array.isArray(b.order)) patch.aiOrder = b.order.filter((p) => ai.PROVIDERS[p]);
   if (b.models && typeof b.models === 'object') {
     patch.aiModels = {};
-    for (const p of Object.keys(ai.PROVIDERS)) { const m = str(b.models[p], 120); if (m) patch.aiModels[p] = m; }
+    // an empty box or the built-in default saves nothing, so the default (and automatic switching) applies
+    for (const p of Object.keys(ai.PROVIDERS)) {
+      const m = str(b.models[p], 120);
+      if (m && m !== ai.PROVIDERS[p].defaultModel) patch.aiModels[p] = m;
+    }
   }
   if (b.concurrency !== undefined) patch.aiConcurrency = int(b.concurrency, 2, 1, 5);
   await saveSettings(patch);

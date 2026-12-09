@@ -41,8 +41,12 @@ A bar-style **essay reviewer for law students** (Philippines), at **https://revi
 
 ## AI providers (`src/ai.js`)
 OpenAI-style chat-completions endpoints, keys only in env (`GEMINI_API_KEY`, `NVIDIA_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`).
-Defaults: Gemini `gemini-2.5-flash` (may have been renamed by Google: check; editable in Quiz master → AI grading),
-NVIDIA `meta/llama-3.3-70b-instruct`, Groq `llama-3.3-70b-versatile`, OpenRouter `meta-llama/llama-3.3-70b-instruct:free`.
+Defaults (Dec 2026): Gemini `gemini-3.5-flash-lite`, Groq `openai/gpt-oss-120b`, NVIDIA and OpenRouter `auto` (picked from the
+provider's model list). **Automatic switching**: in Dec 2026 all four old defaults had been retired and every rubric failed. Now, when a
+provider says a model is gone, `findModel` uses the name the error suggests (Google does this) or reads the provider's `/models` list and
+picks a current free chat model (`pickModel`), saves it in `settings.aiModels` and retries; the AI grading page shows "Switched
+automatically from …". A model name typed by hand is kept unless it is retired. JSON mode is dropped when a model refuses it; thinking
+models get extra tokens (Groq: `reasoning_effort: low`). Making rubrics stops after 3 failures in a row and says why.
 Order and model names are settings (DB, admin page); each has a Test button. Temperature 0, JSON replies (fences tolerated).
 A 429 rests that provider (Retry-After, max 10 min). Worker (`src/worker.js`): grades `aiConcurrency` answers at a time (default 2),
 retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hands in quizzes past their deadline (+60 s).
@@ -125,7 +129,7 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   `.env` has it on the OPENROUTER line), site live at review.abnjworks.com. setup-shared.sh now also asks for the OpenRouter key.
 - Deployed once (site running). Added since: UI icons, credits/day passes, more admins, Safe Exam Browser.
 - **Not yet done**: test with a real Safe Exam Browser (Windows and Mac) via `/seb-check`, then consider turning on `sebStrict`;
-  pressing Test for each AI key in AI grading (check the Gemini model name; owner has Gemini, Groq, OpenRouter; no NVIDIA key); real course content.
+  pressing Test for each AI key in AI grading (models are now picked automatically; owner has Gemini, Groq, OpenRouter; no NVIDIA key); real course content.
 
 ## Ideas not built yet
 - Sign in with the same account as Exam Wizard; email for password reset;

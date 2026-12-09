@@ -182,13 +182,17 @@
   async function generateAll(list) {
     $('#bGen').disabled = true;
     $('#bProgress').hidden = false;
-    let done = 0, failed = 0;
+    let done = 0, failed = 0, streak = 0, lastErr = '';
     for (const q of list) {
       $('#bProgressText').textContent = `Making rubric ${done + failed + 1} of ${list.length}: ${q.qcode}…`;
-      try { await api('/master/questions/' + q.id + '/rubric/generate', {}); done++; } catch (e) { failed++; toast(q.qcode + ': ' + e.message, true); }
+      try { await api('/master/questions/' + q.id + '/rubric/generate', {}); done++; streak = 0; } catch (e) { failed++; streak++; lastErr = e.message; }
       $('#bProgress .progress i').style.width = Math.round(((done + failed) / list.length) * 100) + '%';
+      if (streak >= 3 && !done) break; // the AI isn't answering at all: stop instead of failing every question
     }
-    toast(`${done} rubric${done === 1 ? '' : 's'} made${failed ? ', ' + failed + ' failed' : ''}. Check and approve each one.`, failed > 0);
+    if (!done && failed) {
+      dialog('The AI could not make the rubrics', `<p>None of the AI services answered, so no rubric was made. Open <a href="#ai">AI grading</a> and press <b>Test</b> next to each service to see which one works.</p>
+        <details><summary class="small" style="cursor:pointer">What the services said</summary><div class="small pre" style="margin-top:6px">${esc(lastErr)}</div></details>`);
+    } else toast(`${done} rubric${done === 1 ? '' : 's'} made${failed ? ', ' + failed + ' failed (press the button again to retry them)' : ''}. Check and approve each one.`, failed > 0);
     showBank();
   }
 
@@ -523,12 +527,13 @@
       ${r.providers.map((p, i) => `<tr data-p="${p.id}"><td>${admin ? `<button class="btn small" data-up="${i}"${i ? '' : ' disabled'}>↑</button>` : i + 1}</td>
         <td><b>${esc(p.label)}</b><div class="small"><a href="${esc(p.getKey)}" target="_blank" rel="noopener">Get a free key</a></div></td>
         <td>${p.configured ? '<span class="tag ok">Set</span>' : `<span class="tag grey">Not set</span><div class="small muted"><code>${esc(p.keyEnv)}</code></div>`}</td>
-        <td>${admin ? `<input type="text" data-model="${p.id}" value="${esc(p.model)}" placeholder="${esc(p.defaultModel)}" style="min-width:220px">` : esc(p.model)}</td>
+        <td>${admin ? `<input type="text" data-model="${p.id}" value="${esc(p.model === 'auto' ? '' : p.model)}" placeholder="${p.defaultModel === 'auto' ? 'picked automatically' : esc(p.defaultModel)}" style="min-width:220px">` : esc(p.model)}
+          ${p.switched ? `<div class="small muted">Switched automatically from ${esc(p.switched.from)} (the provider retired it)</div>` : ''}</td>
         <td class="small">${p.coolingUntil ? 'Resting after a rate limit until ' + esc(fmtDate(p.coolingUntil)) : ''}${p.lastError ? `<div class="bad-text" style="color:var(--bad)">Last error: ${esc(p.lastError.message)}</div>` : p.configured ? 'Ready' : ''}</td>
         <td><button class="btn small" data-test="${p.id}"${p.configured ? '' : ' disabled'}>Test</button></td></tr>`).join('')}</tbody></table>
       ${admin ? `<div class="row" style="margin-top:12px"><label for="aiConc" style="margin:0">Answers graded at the same time</label><input type="number" id="aiConc" min="1" max="5" value="${esc(r.concurrency)}" style="width:70px">
         <button class="btn primary" id="aiSave">Save order and models</button></div>` : ''}
-      <div class="note info" style="margin-top:14px">Free tiers have daily limits. With fewer than 100 students, one Gemini key plus one backup (NVIDIA or Groq) is usually enough. If a model name stops working, the provider may have renamed it: check their model list and type the new name here.</div>
+      <div class="note info" style="margin-top:14px">Free tiers have daily limits. With fewer than 100 students, one Gemini key plus one backup is usually enough. Providers retire models often: when one says a model is gone, the site picks a current free model from that provider by itself and shows it here. To choose one yourself, type its name; leave the box empty to go back to automatic.</div>
     </div></div>`;
     let order = r.providers.map((p) => p.id);
     $$('[data-test]').forEach((b) => { b.onclick = async () => {
