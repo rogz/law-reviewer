@@ -74,7 +74,11 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   `assets/common.js` = `App` helpers (api with `X-Requested-With: fetch`, dialog, toast, topbar, `gradingHtml`).
 - POSTs need the `X-Requested-With: fetch` header (blocks cross-site posts). Session cookie `lr_sid`.
 - Tests: `npm test` (`test/run.js`): server side with in-memory DB and fake AI, 62 checks, must print `ALL PASSED`.
-  No browser (Playwright) tests yet.
+- Browser tests: `npm run test:browser` (`test/browser.js`), Playwright + Chromium, 31 checks: rules screen, typing/saving,
+  paste blocked, tab switch and other-window warnings (pill, last-warning text), a short focus loss not counted, reload resumes
+  and isn't counted, hand-in on the warning after the last one, result page, void mode, timer hand-in. Leaving the page is
+  simulated by replacing `document.visibilityState` / `document.hasFocus()` before the page loads. Playwright is not a
+  dependency (CI runs only `npm test`); run it locally where Playwright is installed, before changing `public/assets/quiz.js`.
 
 ## Hosting and deploy
 - Same AWS Ubuntu server (Singapore, ~1 GB RAM + swap, nginx) as Exam Wizard and abnjworks.com. Runs as systemd service
@@ -89,9 +93,11 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
 ## Status (2026-12-10)
 - Built and tested locally (all tests pass; clicked through sign-up → join → quiz → alt-tab warning → hand in → result, and the
   quiz master pages, in a browser with the fake AI). First commit made on the owner's PC.
-- **Not yet done**: push to GitHub (the owner's PC had no git sign-in); repo secrets; Neon database; AI keys; running
+- Pushed to GitHub (`main`). The first Actions run passed the tests; the deploy step was skipped because the repo has no
+  `SSH_HOST` secret yet. Browser tests added (see Code).
+- **Not yet done**: repo secrets; Neon database; AI keys; running
   `setup-shared.sh`; testing with a real AI key (check the Gemini model name); real course content.
 
 ## Ideas not built yet
-- Browser tests (Playwright) for the quiz page and warnings; sign in with the same account as Exam Wizard; email for password reset;
+- Sign in with the same account as Exam Wizard; email for password reset;
   essay grading inside Exam Wizard using this grading engine; per-course statistics (weak topics); timed bar-exam mock with many subjects.

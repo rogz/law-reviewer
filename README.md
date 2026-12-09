@@ -59,6 +59,8 @@ AI_FAKE=1 ADMIN_EMAIL=admin@local.test ADMIN_PASSWORD=admin-pass-1 npm start
 
 With no `DATABASE_URL`, a built-in database is kept in `./data`. `AI_FAKE=1` uses a simple keyword matcher instead of a real AI, so you can try everything without a key. Or copy `.env.example` to `.env` and fill it in.
 
+`npm run test:browser` checks the quiz page in a real browser (warnings, reload, hand-in, timer); it needs Playwright (`npm i -D playwright && npx playwright install chromium`).
+
 `npm test` runs the server-side tests with a throw-away database and a fake AI (`TEST_DATABASE_URL=postgres://…` to test against a real, empty PostgreSQL database).
 
 ## Files

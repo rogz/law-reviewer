@@ -1,0 +1,198 @@
+// Browser test of the quiz page: rules screen, typing and saving, alt-tab / tab-switch warnings, reload,
+// hand-in on the warning after the last one, void mode, copy-paste block, and the timer.
+// Uses a throw-away in-memory database and a fake AI, like test/run.js.
+// Run with: npm run test:browser   (needs Playwright with Chromium: npm i -D playwright && npx playwright install chromium)
+//
+// Leaving the page is simulated: the page reads document.visibilityState and document.hasFocus(), which are
+// replaced here (before the page's own scripts run) by values the test controls.
+process.env.ADMIN_EMAIL = 'admin@test.local';
+process.env.ADMIN_PASSWORD = 'admin-pass-1';
+['GEMINI_API_KEY', 'NVIDIA_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY'].forEach((k) => { delete process.env[k]; });
+const { chromium } = require('playwright');
+const db = require('../src/db');
+const ai = require('../src/ai');
+const worker = require('../src/worker');
+const { createApp, ensureAdmin } = require('../server');
+
+let failures = 0;
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failures++; };
+
+ai.setMock(async (messages) => {
+  const sys = messages[0].content;
+  const user = messages[1].content;
+  if (sys.includes('preparing a grading rubric')) {
+    return { conclusion: 'Valid.', key_points: [
+      { part: 'answer', point: 'Valid: says it is valid', weight: 40 },
+      { part: 'basis', point: 'Lex loci celebrationis applies', weight: 60 },
+    ], alternatives: [] };
+  }
+  const ans = (/<student_answer>\n([\s\S]*)\n<\/student_answer>/.exec(user) || [])[1] || '';
+  const ids = [...user.matchAll(/^(K\d+) \[[^\]]+\]: (\S+)/gm)];
+  return {
+    key_points: ids.map(([, id, word]) => ({ id, credit: ans.toLowerCase().includes(word.toLowerCase().replace(/:$/, '')) ? 'full' : 'none', evidence: ans.slice(0, 40), comment: 'ok' })),
+    alac: { answer: 'a', basis: 'b', application: 'c', conclusion: 'd' }, strengths: ['s'], improvements: ['i'], feedback: 'Good effort.',
+    alternative_answer: false, confidence: 0.9,
+  };
+});
+
+// Runs in the page before its own scripts: lets the test hide the page or take focus away.
+const INIT = () => {
+  window.__t = { hidden: false, focused: true };
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (window.__t.hidden ? 'hidden' : 'visible') });
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__t.hidden });
+  document.hasFocus = () => window.__t.focused;
+};
+const hide = (page) => page.evaluate(() => { window.__t.hidden = true; document.dispatchEvent(new Event('visibilitychange')); });
+const unhide = (page) => page.evaluate(() => { window.__t.hidden = false; document.dispatchEvent(new Event('visibilitychange')); });
+const blur = (page) => page.evaluate(() => { window.__t.focused = false; window.dispatchEvent(new Event('blur')); });
+const refocus = (page) => page.evaluate(() => { window.__t.focused = true; window.dispatchEvent(new Event('focus')); });
+const visible = (page, sel) => page.locator(sel).isVisible();
+
+(async () => {
+  await db.connect({ databaseUrl: '', dataDir: null });
+  await ensureAdmin();
+  const server = createApp().listen(0);
+  const BASE = 'http://localhost:' + server.address().port;
+  const browser = await chromium.launch();
+  try {
+    // ── Set-up through the API: a course, 3 approved questions, a quiz with 2 warnings ──
+    const caller = (c) => async (path, body) => (await c.request.post('/api' + path, { data: body || {}, headers: { 'X-Requested-With': 'fetch' } })).json();
+    const adminCtx = await browser.newContext({ baseURL: BASE });
+    const call = caller(adminCtx);
+    const get = async (path) => (await adminCtx.request.get('/api' + path)).json();
+    await call('/auth/login', { email: 'admin@test.local', password: 'admin-pass-1' });
+    const course = await call('/master/courses', { name: 'Private International Law' });
+    const joinCode = (await get('/master/courses')).courses[0].joinCode;
+    const csv = 'QuestionID,Topic,Question,GuidedAnswer,Points\n' + [1, 2, 3].map((i) => `Q${i},Contracts,Question number ${i}?,Guided answer ${i}.,10`).join('\n');
+    await call(`/master/courses/${course.id}/import`, { csv, save: true });
+    for (const q of (await get(`/master/courses/${course.id}/questions`)).questions) {
+      await call(`/master/questions/${q.id}/rubric/generate`);
+      const fresh = (await get(`/master/courses/${course.id}/questions`)).questions.find((x) => x.id === q.id);
+      await call(`/master/questions/${q.id}/rubric`, { rubric: fresh.rubric, approve: true });
+    }
+    const quiz = await call('/master/quizzes', { courseId: course.id, title: 'Warnings quiz', drawCount: 2, timeLimitMin: 30, focusWarnings: 2, focusAction: 'submit', blockCopyPaste: true, published: true });
+    const voidQuiz = await call('/master/quizzes', { courseId: course.id, title: 'Void quiz', drawCount: 2, focusWarnings: 0, focusAction: 'void', published: true });
+    ok(quiz.ok && voidQuiz.ok, 'set-up: course, approved questions and two quizzes');
+    const ctx = await browser.newContext({ baseURL: BASE });
+    await ctx.addInitScript(INIT);
+    const stu = caller(ctx);
+    ok((await stu('/auth/register', { name: 'Ana Santos', email: 'ana@test.local', password: 'student-pass' })).ok, 'student signs up');
+    ok((await stu('/student/join', { code: joinCode })).ok, 'student joins the course');
+
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+
+    // ── Rules screen ──
+    await page.goto('/quiz?id=' + quiz.id);
+    await page.locator('#screen-rules').waitFor();
+    ok((await page.textContent('#rTitle')) === 'Warnings quiz' && (await page.textContent('#rCount')) === '2', 'rules screen shows the quiz and 2 questions');
+    ok((await page.textContent('#ruleFocus')).includes('2 warnings'), 'rules say 2 warnings are allowed');
+    ok(await page.isDisabled('#startBtn'), 'Start is off until "I agree" is ticked');
+    await page.check('#agree');
+    await page.click('#startBtn');
+    await page.locator('#screen-quiz').waitFor();
+    ok(await visible(page, '#timer'), 'quiz started, timer shown');
+    ok((await page.locator('#qnav button').count()) === 2, '2 question buttons');
+
+    // ── Typing and saving ──
+    await page.fill('#essay', 'Valid. Lex loci celebrationis applies here.');
+    ok((await page.textContent('#wordCount')) === '6 words', 'word count');
+    await page.click('#nextBtn');
+    await page.waitForFunction(() => document.querySelector('#saveState').textContent.includes('Saved'));
+    ok((await page.textContent('#qHead')).startsWith('Question 2 of 2'), 'Next goes to question 2');
+    ok(await page.locator('#qnav button[data-pos="1"].done').count() === 1, 'question 1 marked as answered');
+
+    // ── Copy and paste are off ──
+    await page.focus('#essay');
+    await page.evaluate(() => { const e = new Event('paste', { bubbles: true, cancelable: true }); document.querySelector('#essay').dispatchEvent(e); window.__pasteBlocked = e.defaultPrevented; });
+    ok(await page.evaluate(() => window.__pasteBlocked), 'pasting is blocked');
+    ok((await page.textContent('#toast')).includes('Pasting is turned off'), 'pasting shows a message');
+
+    // ── First time away: another tab ──
+    await hide(page);
+    await page.locator('#warnModal').waitFor();
+    ok((await page.textContent('#warnTitle')).includes('warning 1 of 2'), 'tab switch: warning 1 of 2');
+    await unhide(page);
+    await page.waitForFunction(() => document.querySelector('#warnPill').textContent.includes('1 of 2'));
+    ok(true, 'warnings pill shows 1 of 2');
+    await page.click('#warnOk');
+    await page.waitForTimeout(1000); // the page counts as back after 0.8 s in front
+
+    // ── Second time away: another window in front for more than 1.5 s ──
+    await blur(page);
+    await page.waitForFunction(() => !document.querySelector('#warnModal').hidden, null, { timeout: 5000 });
+    ok((await page.textContent('#warnTitle')).includes('warning 2 of 2'), 'other window in front: warning 2 of 2');
+    ok((await page.textContent('#warnNext')).includes('last warning'), 'says it was the last warning');
+    await refocus(page);
+    await page.click('#warnOk');
+    await page.waitForTimeout(1000);
+
+    // ── A short loss of focus (browser pop-up) is not counted ──
+    await blur(page);
+    await page.waitForTimeout(500);
+    await refocus(page);
+    await page.waitForTimeout(1500);
+    ok(await page.locator('#warnModal').isHidden(), 'focus lost for half a second: no warning');
+
+    // ── Reload resumes the same attempt and is not counted ──
+    await page.fill('#essay', 'Second answer text');
+    await page.reload();
+    await page.locator('#screen-quiz').waitFor();
+    ok((await page.textContent('#warnPill')).includes('2 of 2'), 'reload: still 2 of 2 warnings (reload not counted)');
+    await page.click('#qnav button[data-pos="1"]');
+    ok((await page.inputValue('#essay')).startsWith('Valid. Lex loci'), 'reload: saved answer comes back');
+    await page.click('#qnav button[data-pos="2"]');
+    ok((await page.inputValue('#essay')) === 'Second answer text', 'reload: answer typed just before reloading was saved');
+
+    // ── Third time away hands the quiz in ──
+    await hide(page);
+    await page.locator('#screen-done').waitFor();
+    ok((await page.textContent('#doneTitle')) === 'Quiz handed in', 'third time away: quiz handed in');
+    ok(await page.locator('#warnModal').isHidden(), 'no warning dialog left on screen');
+    await unhide(page);
+
+    // ── Result page ──
+    await worker.drain();
+    const resultHref = await page.getAttribute('#doneResult', 'href');
+    await page.goto(resultHref);
+    await page.locator('#ans-1').waitFor();
+    const out = await page.textContent('#out');
+    ok(/10 \/ 10/.test(out), 'result: full marks on the complete answer');
+    ok(out.includes('Show the guided answer'), 'result: guided answer offered');
+
+    // ── Void mode: leaving once voids the quiz ──
+    await page.goto('/quiz?id=' + voidQuiz.id);
+    await page.check('#agree');
+    await page.click('#startBtn');
+    await page.locator('#screen-quiz').waitFor();
+    ok(await page.locator('#warnPill').isHidden(), 'no warnings allowed: no warnings pill');
+    await hide(page);
+    await page.locator('#screen-done').waitFor();
+    ok((await page.textContent('#doneTitle')) === 'Your quiz was voided', 'void mode: leaving voids the quiz');
+    ok(await page.locator('#doneResult').isHidden(), 'voided: no result link');
+    await unhide(page);
+
+    // ── Timer: the quiz is handed in at 0 ──
+    await call('/master/quizzes', { id: voidQuiz.id, courseId: course.id, title: 'Void quiz', drawCount: 2, focusAction: 'record', timeLimitMin: 30, published: true });
+    await page.goto('/quiz?id=' + voidQuiz.id);
+    await page.check('#agree');
+    await page.click('#startBtn');
+    await page.locator('#screen-quiz').waitFor();
+    await db.query(`UPDATE attempts SET deadline = now() + interval '3 seconds' WHERE status = 'IN_PROGRESS'`);
+    await page.reload();
+    await page.locator('#screen-done').waitFor({ timeout: 10000 });
+    ok((await page.textContent('#doneText')).startsWith('Time ran out'), 'timer at 0: handed in automatically');
+
+    ok(errors.length === 0, 'no script errors on the pages' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  } catch (e) {
+    console.error(e);
+    failures++;
+  } finally {
+    await browser.close();
+    server.close();
+    await db.close();
+  }
+  console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
+  process.exit(failures ? 1 : 0);
+})();

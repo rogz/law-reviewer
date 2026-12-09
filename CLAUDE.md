@@ -10,6 +10,6 @@ current status (what is done and what is not). When a feature is added or a deci
 - Node 22, Express 5, `pg`; PGlite when `DATABASE_URL` is empty. With PGlite never call `db.query` inside `db.tx(...)`.
 - Grading: `src/grading.js` (the AI only judges key points; points come from rubric weights), `src/ai.js` (providers, fallback),
   `src/worker.js` (queue, retries). `AI_FAKE=1` = keyword matcher for local runs.
-- Run `npm test` before pushing; it must print `ALL PASSED`. Pushing to `main` deploys (`.github/workflows/deploy.yml`).
+- Run `npm test` before pushing; it must print `ALL PASSED`. After changing the quiz page, also `npm run test:browser`. Pushing to `main` deploys (`.github/workflows/deploy.yml`).
 - Secrets (AI keys, Neon URL) live only in `~/law-reviewer/.env` on the server and GitHub Secrets: never commit or ask for them in chat.
 - Text for users is plain and friendly; the owner is a teacher, not a developer.
