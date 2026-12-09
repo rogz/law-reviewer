@@ -16,7 +16,7 @@ A bar-style **essay reviewer for law students** (Philippines), at **https://revi
 | Topic | Decision |
 |---|---|
 | App | **Separate app and repo** from Exam Wizard (`rogz/online-exam-platform`, quiz.abnjworks.com). Copied its stack, code style and deploy scripts. `rogz/WebApp-for-Online-Exam` is the old, retired Google Sheets version: ignore it. |
-| Look | First "like Exam Wizard's UI, in **maroon**", then "similar to **MIT's site** (web.mit.edu)": maroon top bar (#750014), bright red accent (#e3122c) incl. a red square button at the right of the bar, white page, light grey band, bold Helvetica-style type, black links with red underline, red "_" bullets, flat square panels. Dashboards keep Exam Wizard's layout (side menu + panels). Never use MIT's name, logo or content. |
+| Look | First "like Exam Wizard's UI, in **maroon**", then "similar to **MIT's site** (web.mit.edu)": maroon top bar (#750014), bright red accent (#e3122c) incl. a red square button at the right of the bar, white page, light grey band, bold Helvetica-style type, black links with red underline, flat square panels. Dashboards keep Exam Wizard's layout (side menu + panels). Never use MIT's name, logo or content. Later: owner **disliked the red "_" underscores**, so the side menu has small line icons, a light grey highlight and a red bar on the open page, and lists use small red squares. |
 | Leaving the page | Exam Wizard-style **alt-tab warnings** (configurable per quiz). |
 | Questions | Bank uploaded per course (CSV), each with a guided answer; quiz draws 5/10/20… per student. |
 | Scoring | Points set per question; overall score is a **percentage**. |
