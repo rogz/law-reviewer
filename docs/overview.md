@@ -114,8 +114,8 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   quiz master pages, in a browser with the fake AI). First commit made on the owner's PC.
 - Pushed to GitHub (`main`). The first Actions run passed the tests; the deploy step was skipped because the repo has no
   `SSH_HOST` secret yet. Browser tests added (see Code).
-- Repo secrets added, Neon project made, `setup-shared.sh` run (owner pasted the OpenRouter key into the NVIDIA question, then
-  fixed `.env` by hand), site live at review.abnjworks.com. setup-shared.sh now also asks for the OpenRouter key.
+- Repo secrets added, Neon project made, `setup-shared.sh` run (owner pasted the OpenRouter key into the NVIDIA question: check
+  `.env` has it on the OPENROUTER line), site live at review.abnjworks.com. setup-shared.sh now also asks for the OpenRouter key.
 - Deployed once (site running). Added since: UI icons, credits/day passes, more admins, Safe Exam Browser.
 - **Not yet done**: test with a real Safe Exam Browser (Windows and Mac) via `/seb-check`, then consider turning on `sebStrict`;
   pressing Test for each AI key in AI grading (check the Gemini model name; owner has Gemini, Groq, OpenRouter; no NVIDIA key); real course content.
