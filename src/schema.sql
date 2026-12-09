@@ -159,3 +159,6 @@ CREATE INDEX IF NOT EXISTS credit_log_user ON credit_log (user_id, at);
 
 -- Quizzes that must be taken in Safe Exam Browser (see src/seb.js)
 ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS require_seb boolean NOT NULL DEFAULT false;
+
+-- Approved rubrics are used in quizzes; verified = the quiz master checked it one by one (bulk approval leaves it false)
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS rubric_verified boolean NOT NULL DEFAULT false;

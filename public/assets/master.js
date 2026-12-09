@@ -9,7 +9,9 @@
 
   async function courses() { return (await api('/master/courses')).courses; }
   const courseOptions = (list, sel) => list.filter((c) => !c.archived || c.id === sel).map((c) => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
-  const rubricTag = (s) => (s === 'approved' ? '<span class="tag ok">Approved</span>' : s === 'draft' ? '<span class="tag warn">Check rubric</span>' : '<span class="tag grey">No rubric</span>');
+  const rubricTag = (s, verified) => (s === 'approved' ? (verified ? '<span class="tag ok">Verified</span>' : '<span class="tag ok">Approved</span> <span class="tag" title="In use. Open it to check and verify.">Verify later</span>')
+    : s === 'draft' ? '<span class="tag warn">Check rubric</span>' : '<span class="tag grey">No rubric</span>');
+  const rubricState = (q) => (q.rubricStatus === 'approved' ? (q.rubricVerified ? 'verified' : 'unverified') : q.rubricStatus);
 
   // ───────── Overview ─────────
 
@@ -69,6 +71,7 @@
     const attn = [];
     if (c.review) attn.push(`<li><span class="tag warn">Review</span><span>${plural(c.review, 'answer')} flagged by a student or the AI. <a href="#review">Open the review queue</a></span></li>`);
     if (c.failed) attn.push(`<li><span class="tag bad">AI</span><span>${plural(c.failed, 'answer')} could not be graded by the AI. <a href="#review">Grade or retry</a></span></li>`);
+    if (c.unverified) attn.push(`<li><span class="tag">Verify</span><span>${plural(c.unverified, 'rubric')} approved in bulk and not verified yet (already used in quizzes). <a href="#bank" data-verify-later>Check them in the question bank</a></span></li>`);
     if (c.unapproved) attn.push(`<li><span class="tag">Rubrics</span><span>${plural(c.unapproved, 'question')} without an approved rubric (not drawn in quizzes). <a href="#bank">Open the question bank</a></span></li>`);
     if (c.quizzesAll > c.quizzes) attn.push(`<li><span class="tag">Draft</span><span>${plural(c.quizzesAll - c.quizzes, 'quiz', 'quizzes')} not published yet. <a href="#quizzes">Open quizzes</a></span></li>`);
     const attention = `<div class="box"><div class="hd"><h3>Needs your attention</h3></div><div class="bd">
@@ -95,6 +98,7 @@
         </div>
         <div class="dash" style="gap:18px">${gettingStarted}${attention}</div>
       </div></div>`;
+    $$('[data-verify-later]').forEach((a) => { a.onclick = () => { state.bankFilter = 'unverified'; }; });
   }
 
   // ───────── Courses ─────────
@@ -148,7 +152,8 @@
     bank = (await api('/master/courses/' + state.courseId + '/questions')).questions;
     const active = bank.filter((q) => !q.archived);
     const noRubric = active.filter((q) => q.rubricStatus === 'none');
-    const drafts = active.filter((q) => q.rubricStatus === 'draft');
+    const drafts = active.filter((q) => q.rubricStatus === 'draft' && q.rubric);
+    const unverified = active.filter((q) => rubricState(q) === 'unverified');
     const topics = [...new Set(active.map((q) => q.topic).filter(Boolean))].sort();
     main().innerHTML = `<div class="panel"><div class="hd"><div class="row"><h2>Question bank</h2><select id="bCourse" style="width:auto">${courseOptions(list, state.courseId)}</select></div>
       <div class="row"><button class="btn" id="bImport">Upload CSV</button><a class="btn" href="/api/master/courses/${state.courseId}/questions.csv">Download CSV</a><button class="btn primary" id="bAdd">+ Add question</button></div></div>
@@ -156,23 +161,33 @@
         <div class="row" style="margin-bottom:10px">
           <span class="muted">${active.length} question${active.length === 1 ? '' : 's'} · ${active.length - noRubric.length - drafts.length} ready</span>
           ${noRubric.length ? `<button class="btn small primary" id="bGen">Make rubrics with AI for ${noRubric.length} question${noRubric.length === 1 ? '' : 's'}</button>` : ''}
-          ${drafts.length ? `<span class="small muted">${drafts.length} rubric${drafts.length === 1 ? '' : 's'} to check and approve</span>` : ''}
-          <select id="bTopic" style="width:auto;margin-left:auto"><option value="">All topics</option>${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
+          ${drafts.length ? `<button class="btn small" id="bApproveAll">Approve all ${drafts.length} rubric${drafts.length === 1 ? '' : 's'}</button>` : ''}
+          ${unverified.length ? `<span class="small muted">${unverified.length} to verify later</span>` : ''}
+          <select id="bState" style="width:auto;margin-left:auto"><option value="">All rubrics</option><option value="none">No rubric</option><option value="draft">Check rubric</option>
+            <option value="unverified">Verify later</option><option value="verified">Verified</option></select>
+          <select id="bTopic" style="width:auto"><option value="">All topics</option>${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
           <input type="search" id="bSearch" placeholder="Search" style="max-width:200px">
         </div>
         <div id="bProgress" hidden><div class="progress"><i style="width:0"></i></div><div class="small muted" id="bProgressText"></div></div>
       </div>
       <div class="tablewrap"><table class="list"><thead><tr><th>ID</th><th>Topic</th><th>Question</th><th>Points</th><th>Rubric</th><th></th></tr></thead><tbody id="bRows"></tbody></table></div></div>`;
     const draw = () => {
-      const t = $('#bTopic').value, s = $('#bSearch').value.trim().toLowerCase();
-      const rows = bank.filter((q) => (!t || q.topic === t) && (!s || (q.qcode + ' ' + q.question + ' ' + q.topic).toLowerCase().includes(s)));
+      const t = $('#bTopic').value, s = $('#bSearch').value.trim().toLowerCase(), st = $('#bState').value;
+      const rows = bank.filter((q) => (!t || q.topic === t) && (!st || (!q.archived && rubricState(q) === st)) && (!s || (q.qcode + ' ' + q.question + ' ' + q.topic).toLowerCase().includes(s)));
       $('#bRows').innerHTML = rows.length ? rows.map((q) => `<tr${q.archived ? ' style="opacity:.5"' : ''}><td class="nowrap"><b>${esc(q.qcode)}</b></td><td>${esc(q.topic)}</td>
-        <td><div class="clamp">${esc(q.question)}</div></td><td class="num">${pts(q.points)}</td><td>${q.archived ? '<span class="tag grey">Archived</span>' : rubricTag(q.rubricStatus)}</td>
+        <td><div class="clamp">${esc(q.question)}</div></td><td class="num">${pts(q.points)}</td><td>${q.archived ? '<span class="tag grey">Archived</span>' : rubricTag(q.rubricStatus, q.rubricVerified)}</td>
         <td><button class="btn small" data-q="${q.id}">Open</button></td></tr>`).join('') : '<tr><td colspan="6" class="empty">No questions yet. Drag a CSV file onto this page, or use Upload CSV or + Add question. <a href="/assets/sample-questions.csv" download="sample-questions.csv">Download a sample CSV</a> to see the format.</td></tr>';
       $$('[data-q]').forEach((b) => { b.onclick = () => editQuestion(bank.find((q) => q.id === b.dataset.q)); });
     };
     draw();
-    $('#bTopic').onchange = draw; $('#bSearch').oninput = draw;
+    if (state.bankFilter) { $('#bState').value = state.bankFilter; state.bankFilter = ''; draw(); }
+    $('#bTopic').onchange = draw; $('#bSearch').oninput = draw; $('#bState').onchange = draw;
+    if ($('#bApproveAll')) $('#bApproveAll').onclick = async () => {
+      if (!(await confirmBox('Approve all rubrics', `<p>Approve the ${drafts.length} rubric${drafts.length === 1 ? '' : 's'} waiting to be checked? These questions can then be drawn in quizzes right away.</p>
+        <p>Each one is marked <b>Verify later</b> until you open it, read it, tick <b>Verified</b> and press <b>Save</b>. Use the <b>Verify later</b> filter to find them.</p>`, 'Approve all'))) return;
+      const r = await api('/master/courses/' + state.courseId + '/rubrics/approve-all', {});
+      toast(`${r.approved} rubric${r.approved === 1 ? '' : 's'} approved. Verify them when you can.`); showBank();
+    };
     $('#bCourse').onchange = () => { state.courseId = $('#bCourse').value; localStorage.setItem('lr-course', state.courseId); showBank(); };
     $('#bAdd').onclick = () => editQuestion(null);
     $('#bImport').onclick = () => importCsv();
@@ -279,7 +294,7 @@
       <div class="field"><label for="qText">Question</label><textarea id="qText" style="min-height:120px">${esc(q ? q.question : '')}</textarea></div>
       <div class="field"><label for="qGuided">Guided answer</label><textarea id="qGuided" style="min-height:140px">${esc(q ? q.guidedAnswer : '')}</textarea>
         <div class="hint">The AI grades only against this answer and the rubric below.</div></div>
-      ${q ? `<h3 class="settings-h">Rubric ${rubricTag(q.rubricStatus)} ${q.rubricModel ? `<span class="small muted" style="font-weight:400">drafted by ${esc(q.rubricModel)}</span>` : ''}</h3>
+      ${q ? `<h3 class="settings-h">Rubric ${rubricTag(q.rubricStatus, q.rubricVerified)} ${q.rubricModel ? `<span class="small muted" style="font-weight:400">drafted by ${esc(q.rubricModel)}</span>` : ''}</h3>
       <div class="row" style="margin-bottom:8px"><button type="button" class="btn small" id="rGen">${q.rubric ? 'Redo with AI' : 'Make rubric with AI'}</button>
         <span class="small muted">Key points with weights. Each answer's score = points × (weights earned ÷ all weights). Full credit = whole weight, partial = half.</span></div>
       <div class="field"><label for="rConcl">Correct conclusion</label><input type="text" id="rConcl" value="${esc(r.conclusion)}"></div>
@@ -289,7 +304,12 @@
       <div class="field"><label for="rNotes">Notes for the AI grader (optional)</label><textarea id="rNotes" style="min-height:52px">${esc(r.notes || '')}</textarea></div>
       <details style="margin-top:6px"><summary style="cursor:pointer;font-weight:600">Try the rubric on a sample answer</summary>
         <textarea id="tAnswer" style="margin-top:8px" placeholder="Paste or type an answer to see how the AI grades it (nothing is saved)."></textarea>
-        <button type="button" class="btn small" id="tGo" style="margin-top:6px">Grade this sample</button><div id="tOut" style="margin-top:10px"></div></details>`
+        <button type="button" class="btn small" id="tGo" style="margin-top:6px">Grade this sample</button><div id="tOut" style="margin-top:10px"></div></details>
+      <div class="approve-box">
+        <label class="check"><input type="checkbox" id="rApproved"${q.rubricStatus === 'approved' ? ' checked' : ''}> <b>Approved</b>: this question can be drawn in quizzes</label>
+        <label class="check"><input type="checkbox" id="rVerified"${q.rubricStatus === 'approved' && q.rubricVerified ? ' checked' : ''}> <b>Verified</b>: I read the key points and weights and they are right</label>
+        <div class="hint">Then press Save. Verified also ticks Approved.</div>
+      </div>`
         : '<div class="note info">Save the question first, then make its rubric.</div>'}`, {
       wide: true,
       buttons: [
@@ -298,13 +318,15 @@
           await api('/master/questions/' + q.id + '/archive', { archive: !q.archived }); toast('Done'); showBank();
         } }] : []),
         { label: 'Cancel' },
-        { label: q ? 'Save question' : 'Save', onClick: async (ov) => { await saveQuestion(q, ov, false); } },
-        ...(q ? [{ label: 'Save and approve rubric', primary: true, onClick: async (ov) => { await saveQuestion(q, ov, true); } }] : []),
+        { label: 'Save', primary: true, onClick: async (ov) => { await saveQuestion(q, ov, false); } },
       ],
     });
     const ov = d.el;
     if (!q) return;
     ['#rRows', '#rConcl', '#rAlt', '#rNotes'].forEach((s) => $(s, ov).addEventListener('input', () => { ov.__rubricDirty = true; }));
+    // Verified needs Approved; un-approving clears Verified
+    $('#rVerified', ov).onchange = () => { ov.__checksTouched = true; if ($('#rVerified', ov).checked) $('#rApproved', ov).checked = true; };
+    $('#rApproved', ov).onchange = () => { ov.__checksTouched = true; if (!$('#rApproved', ov).checked) $('#rVerified', ov).checked = false; };
     const total =() => { const t = $$('.rk-weight', ov).reduce((s, i) => s + (Number(i.value) || 0), 0); $('#rTotal', ov).textContent = '(weights total ' + t + ')'; };
     const wire = () => { $$('.rk-del', ov).forEach((b) => { b.onclick = () => { b.closest('.rubric-row').remove(); total(); }; }); $$('.rk-weight', ov).forEach((i) => { i.oninput = total; }); total(); };
     wire();
@@ -338,15 +360,27 @@
     };
   }
 
-  /** approve: true = approve rubric, false = keep it a draft, null = question only (before making a rubric). */
-  async function saveQuestion(q, ov, approve) {
+  /** mode null = save the question only (before making a rubric with AI); otherwise the rubric is saved too, with the
+   *  Approved / Verified boxes. */
+  async function saveQuestion(q, ov, mode) {
+    const textChanged = q && ($('#qText', ov).value !== q.question || $('#qGuided', ov).value !== q.guidedAnswer);
     const r = await api('/master/questions', { id: q && q.id, courseId: state.courseId, qcode: $('#qCode', ov).value, topic: $('#qTopic', ov).value,
       question: $('#qText', ov).value, guidedAnswer: $('#qGuided', ov).value, points: $('#qPoints', ov).value });
-    if (approve === null) return;
-    const keepApproved = approve === false && q && q.rubricStatus === 'approved' && !ov.__rubricDirty;
-    if (q && $$('.rubric-row', ov).length && !keepApproved) await api('/master/questions/' + q.id + '/rubric', { rubric: readRubric(ov), approve });
-    else if (q && approve) throw new Error('Add key points to the rubric first (or make it with AI).');
-    toast(approve ? 'Saved and approved' : 'Saved');
+    if (mode === null) return;
+    let msg = 'Saved';
+    if (q) {
+      const approve = $('#rApproved', ov).checked, verified = approve && $('#rVerified', ov).checked;
+      const hasRubric = $$('.rubric-row', ov).length > 0;
+      if (approve && !hasRubric) throw new Error('Add key points to the rubric first (or make it with AI).');
+      const unchanged = !ov.__rubricDirty && approve === (q.rubricStatus === 'approved') && verified === !!q.rubricVerified;
+      if (textChanged && q.rubricStatus === 'approved' && !ov.__checksTouched) {
+        msg = 'Saved. The question changed, so check its rubric and approve it again.'; // the server set it back to "Check rubric"
+      } else if (hasRubric && (!unchanged || textChanged)) {
+        await api('/master/questions/' + q.id + '/rubric', { rubric: readRubric(ov), approve, verified });
+        msg = verified ? 'Saved, approved and verified' : approve ? 'Saved and approved (verify later)' : 'Saved';
+      }
+    }
+    toast(msg);
     if (!q) { showBank().then(() => { const nq = bank.find((x) => x.id === r.id); if (nq) editQuestion(nq); }); return; }
     showBank();
   }

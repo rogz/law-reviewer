@@ -104,7 +104,25 @@ function client(base) {
     ok(qs.every((q) => q.rubricStatus === 'draft' && q.rubric.key_points.length === 3), 'rubrics generated as drafts');
     const tg = await admin(`/master/questions/${qs[0].id}/test-grade`, { answer: 'Valid. Lex loci applies here. Therefore yes.' });
     ok(tg.ok && tg.pointsEarned === 10, 'test grading a sample answer: full marks');
+    // one by one: approved and verified
+    await admin(`/master/questions/${qs[0].id}/rubric`, { rubric: qs[0].rubric, approve: true, verified: true });
+    // bulk: PIL-002..005 approved, not verified; PIL-006 has no rubric, so it is left out
+    await db.query(`UPDATE questions SET rubric = NULL, rubric_status = 'none' WHERE id = $1`, [qs[5].id]);
+    const bulk = await admin(`/master/courses/${c.id}/rubrics/approve-all`, {});
+    ok(bulk.ok && bulk.approved === 4, 'bulk approve: the 4 waiting rubrics approved');
+    let qv = (await admin(`/master/courses/${c.id}/questions`)).questions;
+    ok(qv[0].rubricVerified && qv.slice(1, 5).every((q) => q.rubricStatus === 'approved' && !q.rubricVerified) && qv[5].rubricStatus === 'none',
+      'bulk-approved rubrics are "verify later"; the one approved alone is verified');
+    ok((await admin('/master/overview')).counts.unverified === 4, 'dashboard counts rubrics to verify');
+    await admin(`/master/questions/${qs[1].id}/rubric`, { rubric: qs[1].rubric, approve: true, verified: true });
+    await admin(`/master/questions/${qs[2].id}/rubric`, { rubric: qs[2].rubric, approve: false, verified: true });
+    qv = (await admin(`/master/courses/${c.id}/questions`)).questions;
+    ok(qv[1].rubricVerified && qv[2].rubricStatus === 'draft' && !qv[2].rubricVerified, 'verify one later; verified without approved is not possible');
+    const ed = await admin('/master/questions', { id: qs[1].id, qcode: qs[1].qcode, topic: qs[1].topic, question: qs[1].question + ' (edited)', guidedAnswer: qs[1].guidedAnswer, points: qs[1].points });
+    qv = (await admin(`/master/courses/${c.id}/questions`)).questions;
+    ok(ed.rubricNeedsCheck && qv[1].rubricStatus === 'draft' && !qv[1].rubricVerified, 'editing the question clears approved and verified');
     for (const q of qs.slice(0, 5)) await admin(`/master/questions/${q.id}/rubric`, { rubric: q.rubric, approve: true });
+    await db.query(`UPDATE questions SET question = $2 WHERE id = $1`, [qs[1].id, qs[1].question]);
     const bad = await admin(`/master/questions/${qs[0].id}/rubric`, { rubric: { key_points: [] } });
     ok(!bad.ok, 'an empty rubric is refused');
 

@@ -228,6 +228,32 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await mp.click('#csvSave');
     await mp.waitForFunction(() => document.querySelector('#bRows').textContent.includes('Dropped question?'));
     ok(true, 'dropped questions are added to the bank');
+
+    // ── Rubrics: make with AI, approve all at once, then verify one by one ──
+    const q9 = () => mp.locator('#bRows tr', { hasText: 'Dropped question?' });
+    await mp.click('#bGen');
+    await mp.locator('#bApproveAll').waitFor();
+    ok((await q9().textContent()).includes('Check rubric'), 'the new rubric waits to be checked');
+    await mp.click('#bApproveAll');
+    await mp.click('.dialog .ft button:has-text("Approve all")');
+    await mp.waitForFunction(() => /Verify later/i.test([...document.querySelectorAll('#bRows tr')].find((r) => r.textContent.includes('Dropped question?')).textContent));
+    ok(!(await mp.locator('#bApproveAll').count()), 'Approve all: rubrics approved and marked "Verify later"');
+    await mp.selectOption('#bState', 'unverified');
+    ok((await q9().count()) === 1 && (await mp.$$eval('#bRows tr', (rs) => rs.every((r) => /Verify later/i.test(r.textContent)))), 'the "Verify later" filter lists only those');
+    await q9().locator('[data-q]').click();
+    await mp.locator('#rVerified').waitFor();
+    ok((await mp.isChecked('#rApproved')) && !(await mp.isChecked('#rVerified')), 'the question shows Approved ticked, Verified not yet');
+    await mp.click('#rApproved');
+    ok(!(await mp.isChecked('#rVerified')), 'unticking Approved also unticks Verified');
+    await mp.click('#rVerified');
+    ok(await mp.isChecked('#rApproved'), 'ticking Verified also ticks Approved');
+    await mp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/rubric-checks.png' : '/dev/null' }).catch(() => {});
+    await mp.click('.dialog .ft button:has-text("Save")');
+    await mp.waitForFunction(() => !document.querySelector('.dialog') && document.querySelector('#bRows'));
+    await mp.selectOption('#bState', '');
+    await mp.waitForFunction(() => /Verified/.test([...document.querySelectorAll('#bRows tr')].find((r) => r.textContent.includes('Dropped question?')).textContent));
+    ok(true, 'saved with Verified ticked: the question shows Verified');
+    await mp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/bank.png' : '/dev/null' }).catch(() => {});
     await mp.close();
 
     ok(errors.length === 0, 'no script errors on the pages' + (errors.length ? ': ' + errors.join(' | ') : ''));

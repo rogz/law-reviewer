@@ -44,6 +44,7 @@ router.get('/overview', async (req, res) => {
       (SELECT count(*)::int FROM answers WHERE grade_status = 'failed') AS failed,
       (SELECT count(*)::int FROM answers WHERE (needs_review OR flagged) AND NOT review_done AND grade_status = 'done') AS review,
       (SELECT count(*)::int FROM questions WHERE NOT archived AND rubric_status = 'approved') AS approved,
+      (SELECT count(*)::int FROM questions WHERE NOT archived AND rubric_status = 'approved' AND NOT rubric_verified) AS unverified,
       (SELECT count(*)::int FROM quizzes WHERE NOT archived) AS "quizzesAll",
       (SELECT count(*)::int FROM enrollments) AS enrolled,
       (SELECT count(*)::int FROM attempts WHERE status = 'SUBMITTED' AND submitted_at > now() - interval '7 days') AS "handedInWeek",
@@ -113,7 +114,7 @@ router.post('/courses/:id/remove-student', async (req, res) => {
 
 const publicQuestion = (q) => ({
   id: q.id, courseId: q.course_id, qcode: q.qcode, topic: q.topic, question: q.question, guidedAnswer: q.guided_answer, points: Number(q.points),
-  rubric: q.rubric, rubricStatus: q.rubric_status, rubricModel: q.rubric_model, archived: q.archived, updatedAt: q.updated_at,
+  rubric: q.rubric, rubricStatus: q.rubric_status, rubricVerified: q.rubric_status === 'approved' && q.rubric_verified, rubricModel: q.rubric_model, archived: q.archived, updatedAt: q.updated_at,
 });
 
 router.get('/courses/:id/questions', async (req, res) => {
@@ -150,7 +151,8 @@ router.post('/questions', async (req, res) => {
     // a changed question or guided answer needs its rubric checked again
     const changed = old.question !== q.question || old.guided_answer !== q.guided_answer;
     await db.query(`UPDATE questions SET qcode = $2, topic = $3, question = $4, guided_answer = $5, points = $6, updated_at = now(),
-        rubric_status = CASE WHEN $7 AND rubric_status = 'approved' THEN 'draft' ELSE rubric_status END WHERE id = $1`,
+        rubric_status = CASE WHEN $7 AND rubric_status = 'approved' THEN 'draft' ELSE rubric_status END,
+        rubric_verified = CASE WHEN $7 THEN false ELSE rubric_verified END WHERE id = $1`,
       [old.id, qcode, q.topic, q.question, q.guided_answer, q.points, changed]);
     return res.json({ ok: true, id: old.id, rubricNeedsCheck: changed && old.rubric_status === 'approved' });
   }
@@ -211,7 +213,8 @@ router.post('/courses/:id/import', express.json({ limit: '10mb' }), async (req, 
     const q = cleanQuestion(it);
     if (it.update) {
       await db.query(`UPDATE questions SET topic = $3, question = $4, guided_answer = $5, points = $6, updated_at = now(), archived = false,
-          rubric_status = CASE WHEN (question <> $4 OR guided_answer <> $5) AND rubric_status = 'approved' THEN 'draft' ELSE rubric_status END
+          rubric_status = CASE WHEN (question <> $4 OR guided_answer <> $5) AND rubric_status = 'approved' THEN 'draft' ELSE rubric_status END,
+          rubric_verified = CASE WHEN question <> $4 OR guided_answer <> $5 THEN false ELSE rubric_verified END
         WHERE course_id = $1 AND qcode = $2`, [req.params.id, it.qcode, q.topic, q.question, q.guided_answer, q.points]);
       updated++;
     } else {
@@ -237,7 +240,7 @@ router.post('/questions/:id/rubric/generate', async (req, res) => {
   try {
     const r = await grading.makeRubric(q);
     const model = r.provider === 'mock' ? 'test' : ai.PROVIDERS[r.provider].label + ' (' + r.model + ')';
-    await db.query(`UPDATE questions SET rubric = $2, rubric_status = 'draft', rubric_model = $3, updated_at = now() WHERE id = $1`, [q.id, JSON.stringify(r.rubric), model]);
+    await db.query(`UPDATE questions SET rubric = $2, rubric_status = 'draft', rubric_verified = false, rubric_model = $3, updated_at = now() WHERE id = $1`, [q.id, JSON.stringify(r.rubric), model]);
     res.json({ ok: true, rubric: r.rubric, model });
   } catch (e) {
     throw fail(502, 'AI', 'The AI could not make a rubric: ' + e.message);
@@ -249,8 +252,18 @@ router.post('/questions/:id/rubric', async (req, res) => {
   let rubric;
   try { rubric = grading.normalizeRubric(req.body && req.body.rubric); } catch (e) { throw fail(400, 'RUBRIC', e.message); }
   const status = bool(req.body.approve, false) ? 'approved' : 'draft';
-  await db.query('UPDATE questions SET rubric = $2, rubric_status = $3, updated_at = now() WHERE id = $1', [q.id, JSON.stringify(rubric), status]);
-  res.json({ ok: true, rubric, status });
+  const verified = status === 'approved' && bool(req.body.verified, false);
+  await db.query('UPDATE questions SET rubric = $2, rubric_status = $3, rubric_verified = $4, updated_at = now() WHERE id = $1', [q.id, JSON.stringify(rubric), status, verified]);
+  res.json({ ok: true, rubric, status, verified });
+});
+
+// Approve every rubric still waiting in a course at once. They are used in quizzes right away but stay "not verified"
+// until the quiz master opens each one and ticks "verified".
+router.post('/courses/:id/rubrics/approve-all', async (req, res) => {
+  const c = await getCourse(req.params.id);
+  const rows = await db.many(`UPDATE questions SET rubric_status = 'approved', rubric_verified = false, updated_at = now()
+    WHERE course_id = $1 AND NOT archived AND rubric_status = 'draft' AND rubric IS NOT NULL RETURNING id`, [c.id]);
+  res.json({ ok: true, approved: rows.length });
 });
 
 // Try the rubric on a sample answer (nothing is saved)

@@ -31,6 +31,11 @@ A bar-style **essay reviewer for law students** (Philippines), at **https://revi
 1. **Rubric (once per question)**, `src/grading.js` `makeRubric`: the AI turns the guided answer into 3–8 key points, each tagged
    `answer | basis | application | conclusion` with a weight (total 100), plus correct conclusion, accepted alternatives, notes.
    The quiz master edits and **approves** it; only approved questions are drawn. "Try on a sample answer" grades without saving.
+   **Approved vs verified** (owner's decision, Dec 2026): in the question editor there are two boxes, *Approved* (drawn in quizzes) and
+   *Verified* (the quiz master read it; ticking it ticks Approved). The bank's **Approve all N rubrics** button approves every waiting
+   rubric at once, so they are used right away, but leaves them *Verify later*: verifying is only done one question at a time. The bank
+   has a rubric filter (No rubric / Check rubric / Verify later / Verified) and the dashboard lists rubrics still to verify. Changing a
+   question or its guided answer, or remaking its rubric with AI, clears both. Column `questions.rubric_verified`.
 2. **Grading (once per answer)**, `gradeAnswer`: the AI only returns per key point `full | partial | none` with a quote and comment,
    ALAC comments, strengths, improvements, feedback, `alternative_answer`, `confidence`. **Points are computed in code**:
    `points × Σ(weight × credit) ÷ Σweight`, credit full 1 / partial 0.5 / none 0. ALAC % per part from the same weights.
