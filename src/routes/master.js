@@ -7,11 +7,15 @@ const grading = require('../grading');
 const quizCore = require('../quiz');
 const worker = require('../worker');
 const { getSettings, saveSettings } = require('../settings');
+const credits = require('../credits');
 const { fail, str, int, bool, isUuid, randomCode, parseCsv, toCsv, emailOk } = require('../util');
 
 const router = express.Router();
 router.use(auth.requireRole('admin', 'master'));
 const adminOnly = auth.requireRole('admin');
+const ROLES = ['student', 'master', 'admin'];
+// The account from the server set-up (ADMIN_EMAIL): other admins cannot change or turn it off
+const mainAdminEmail = () => String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 
 const need = async (sql, id, what) => {
   if (!isUuid(id)) throw fail(404, 'NOT_FOUND', what + ' not found.');
@@ -331,7 +335,10 @@ router.get('/attempts/:id/events', async (req, res) => {
 
 router.post('/attempts/:id/delete', async (req, res) => {
   if (!isUuid(req.params.id)) throw fail(404, 'NOT_FOUND', 'Not found.');
-  await db.query('DELETE FROM attempts WHERE id = $1', [req.params.id]);
+  await db.tx(async (t) => {
+    const a = (await t.query('DELETE FROM attempts WHERE id = $1 RETURNING user_id, paid_with', [req.params.id])).rows[0];
+    if (a) await credits.refund(t, a);
+  });
   res.json({ ok: true });
 });
 
@@ -437,8 +444,10 @@ router.post('/ai/retry-failed', async (req, res) => {
 
 router.get('/users', adminOnly, async (req, res) => {
   const rows = await db.many(`SELECT u.id, u.name, u.email, u.role, u.student_no, u.school, u.disabled, u.created_at,
+      u.credits, u.day_passes AS "dayPasses", CASE WHEN u.pass_until > now() THEN u.pass_until END AS "passUntil",
       (SELECT count(*)::int FROM attempts a WHERE a.user_id = u.id) AS attempts FROM users u ORDER BY u.role, u.name`);
-  res.json({ ok: true, users: rows, me: req.user.id });
+  const s = await getSettings();
+  res.json({ ok: true, users: rows.map((u) => ({ ...u, owner: u.email === mainAdminEmail() })), me: req.user.id, requireCredits: s.requireCredits });
 });
 
 router.post('/users', adminOnly, async (req, res) => {
@@ -446,7 +455,7 @@ router.post('/users', adminOnly, async (req, res) => {
   const email = str(b.email, 200).toLowerCase();
   if (!emailOk(email)) throw fail(400, 'EMAIL', 'Enter a valid email address.');
   if (await db.one('SELECT 1 FROM users WHERE email = $1', [email])) throw fail(409, 'EXISTS', 'That email already has an account.');
-  const role = ['student', 'master'].includes(b.role) ? b.role : 'student';
+  const role = ROLES.includes(b.role) ? b.role : 'student';
   const temp = randomCode(8);
   await db.query(`INSERT INTO users (email, password_hash, name, role, must_change_password) VALUES ($1, $2, $3, $4, true)`,
     [email, await auth.hashPassword(temp), str(b.name, 120) || email, role]);
@@ -456,7 +465,8 @@ router.post('/users', adminOnly, async (req, res) => {
 router.post('/users/:id', adminOnly, async (req, res) => {
   const u = await need('SELECT * FROM users WHERE id = $1', req.params.id, 'Account');
   const b = req.body || {};
-  if (u.role === 'admin' || u.id === req.user.id) throw fail(400, 'ADMIN', 'The admin account cannot be changed here.');
+  if (u.id === req.user.id) throw fail(400, 'SELF', 'You cannot change your own account here.');
+  if (u.email === mainAdminEmail()) throw fail(400, 'OWNER', 'The main admin account (the one from the server set-up) cannot be changed here.');
   if (b.action === 'reset') {
     const temp = randomCode(8);
     await db.query('UPDATE users SET password_hash = $2, must_change_password = true WHERE id = $1', [u.id, await auth.hashPassword(temp)]);
@@ -468,21 +478,40 @@ router.post('/users/:id', adminOnly, async (req, res) => {
     if (b.action === 'disable') await db.query('DELETE FROM sessions WHERE user_id = $1', [u.id]);
     return res.json({ ok: true });
   }
-  if (b.action === 'role' && ['student', 'master'].includes(b.role)) {
+  if (b.action === 'role' && ROLES.includes(b.role)) {
     await db.query('UPDATE users SET role = $2 WHERE id = $1', [u.id, b.role]);
     return res.json({ ok: true });
   }
   throw fail(400, 'ACTION', 'Unknown action.');
 });
 
+// Credits and day passes of one account: what they have, and the history
+router.get('/users/:id/credits', adminOnly, async (req, res) => {
+  const u = await need('SELECT id, name, credits, day_passes, pass_until FROM users WHERE id = $1', req.params.id, 'Account');
+  const log = await db.many(`SELECT l.credits, l.day_passes AS "dayPasses", l.note, l.at, b.name AS "byName"
+    FROM credit_log l LEFT JOIN users b ON b.id = l.by_user WHERE l.user_id = $1 ORDER BY l.at DESC LIMIT 100`, [u.id]);
+  res.json({ ok: true, name: u.name, credits: u.credits, dayPasses: u.day_passes,
+    passUntil: u.pass_until && new Date(u.pass_until) > new Date() ? u.pass_until : null, log });
+});
+
+router.post('/users/:id/credits', adminOnly, async (req, res) => {
+  const u = await need('SELECT id FROM users WHERE id = $1', req.params.id, 'Account');
+  const b = req.body || {};
+  const c = int(b.credits, 0, -1000, 1000), d = int(b.dayPasses, 0, -1000, 1000);
+  if (!c && !d) throw fail(400, 'NOTHING', 'Enter how many credits or day passes to add.');
+  await credits.adjust(u.id, req.user.id, c, d, str(b.note, 200));
+  res.json({ ok: true });
+});
+
 router.get('/settings', adminOnly, async (req, res) => {
   const s = await getSettings();
-  res.json({ ok: true, settings: { siteName: s.siteName, studentSignup: s.studentSignup } });
+  res.json({ ok: true, settings: { siteName: s.siteName, studentSignup: s.studentSignup, requireCredits: s.requireCredits, buyInfo: s.buyInfo } });
 });
 
 router.post('/settings', adminOnly, async (req, res) => {
   const b = req.body || {};
-  await saveSettings({ siteName: str(b.siteName, 80) || 'Law Reviewer', studentSignup: bool(b.studentSignup, true) });
+  await saveSettings({ siteName: str(b.siteName, 80) || 'Law Reviewer', studentSignup: bool(b.studentSignup, true),
+    requireCredits: bool(b.requireCredits, true), buyInfo: str(b.buyInfo, 600) });
   res.json({ ok: true });
 });
 

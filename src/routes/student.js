@@ -4,6 +4,7 @@ const db = require('../db');
 const auth = require('../auth');
 const quizCore = require('../quiz');
 const worker = require('../worker');
+const credits = require('../credits');
 const { fail, str, isUuid, cleanCode } = require('../util');
 
 const router = express.Router();
@@ -31,6 +32,7 @@ router.get('/home', async (req, res) => {
       WHERE a.user_id = $1 ORDER BY a.started_at DESC LIMIT 200`, [uid]);
   res.json({
     ok: true,
+    wallet: await credits.wallet(req.user),
     courses,
     quizzes: quizzes.map((q) => ({
       ...quizCore.publicQuiz(q), used: q.used, openAttempt: q.open_attempt,
@@ -87,7 +89,7 @@ router.get('/quiz/:id', async (req, res) => {
   const pool = await quizCore.pool(q);
   const used = (await db.one('SELECT count(*)::int AS n FROM attempts WHERE quiz_id = $1 AND user_id = $2', [q.id, req.user.id])).n;
   const open = await db.one(`SELECT id FROM attempts WHERE quiz_id = $1 AND user_id = $2 AND status = 'IN_PROGRESS'`, [q.id, req.user.id]);
-  res.json({ ok: true, quiz: { ...quizCore.publicQuiz(q), questionCount: quizCore.plannedCount(q, pool), used, openAttempt: open ? open.id : null } });
+  res.json({ ok: true, quiz: { ...quizCore.publicQuiz(q), questionCount: quizCore.plannedCount(q, pool), used, openAttempt: open ? open.id : null }, wallet: await credits.wallet(req.user) });
 });
 
 router.post('/start', async (req, res) => {
@@ -112,6 +114,8 @@ router.post('/start', async (req, res) => {
   if (q.closes_at && (!deadline || new Date(q.closes_at) < deadline)) deadline = new Date(q.closes_at);
   const id = await db.tx(async (t) => {
     const a = (await t.query('INSERT INTO attempts (quiz_id, user_id, deadline) VALUES ($1, $2, $3) RETURNING id', [q.id, req.user.id, deadline])).rows[0];
+    const paidWith = await credits.charge(t, req.user, a.id, q.title);
+    await t.query('UPDATE attempts SET paid_with = $2 WHERE id = $1', [a.id, paidWith]);
     for (let i = 0; i < picked.length; i++) {
       await t.query('INSERT INTO answers (attempt_id, question_id, position, points_max) VALUES ($1, $2, $3, $4)', [a.id, picked[i].id, i + 1, picked[i].points]);
     }

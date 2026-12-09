@@ -21,6 +21,18 @@
       <div class="foot"><span></span>${btn}</div></div>`;
   }
 
+  /** Credits and day pass, shown at the top when the site asks for them. */
+  function walletHtml(w) {
+    if (!w || !w.required) return '';
+    const bits = [`<div class="stat"><b>${w.credits}</b><span>Credit${w.credits === 1 ? '' : 's'} (1 per quiz)</span></div>`,
+      `<div class="stat"><b>${w.dayPasses}</b><span>Day pass${w.dayPasses === 1 ? '' : 'es'} not used yet</span></div>`];
+    if (w.passUntil) bits.unshift(`<div class="stat"><b>Day pass on</b><span>Until ${esc(fmtDate(w.passUntil))}</span></div>`);
+    const help = w.canStart ? '<div class="small muted" style="margin-top:8px">A day pass gives 24 hours of quizzes. It starts when you start a quiz with no credits left.</div>'
+      : `<div class="note bad" style="margin-top:10px"><b>You have no credits or day pass left.</b> ${w.buyInfo ? esc(w.buyInfo) : 'Ask your quiz master how to get more.'}</div>`;
+    return `<div class="panel" id="wallet"><div class="hd"><h2>My credits</h2></div><div class="bd"><div class="statgrid">${bits.join('')}</div>${help}
+      ${w.canStart && w.buyInfo ? `<details style="margin-top:8px"><summary class="small" style="cursor:pointer">How to get more</summary><p class="small pre">${esc(w.buyInfo)}</p></details>` : ''}</div></div>`;
+  }
+
   function renderQuizzes() {
     const box = $('#tab-quizzes');
     if (!data.courses.length) {
@@ -29,7 +41,7 @@
       $('#joinFirst').onsubmit = (e) => { e.preventDefault(); join($('#joinCode1').value); };
       return;
     }
-    box.innerHTML = data.courses.map((c) => {
+    box.innerHTML = walletHtml(data.wallet) + data.courses.map((c) => {
       const qs = data.quizzes.filter((q) => q.courseId === c.id);
       return `<div class="panel"><div class="hd"><h2>${esc(c.name)}</h2></div><div class="bd">
         ${qs.length ? `<div class="cards">${qs.map(quizCard).join('')}</div>` : '<div class="empty">No quizzes yet in this course.</div>'}</div></div>`;

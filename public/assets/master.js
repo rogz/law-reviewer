@@ -456,22 +456,44 @@
   async function showUsers() {
     const r = await api('/master/users');
     const role = { admin: 'Admin', master: 'Quiz master', student: 'Student' };
+    const roleSelect = (u) => `<select class="small" data-rolefor="${u.id}" aria-label="Role of ${esc(u.name)}" style="width:auto">
+      ${['student', 'master', 'admin'].map((x) => `<option value="${x}"${u.role === x ? ' selected' : ''}>${role[x]}</option>`).join('')}</select>`;
+    const wallet = (u) => {
+      if (u.role !== 'student') return '<span class="muted small">Free (staff)</span>';
+      const bits = [u.credits + ' credit' + (u.credits === 1 ? '' : 's')];
+      if (u.dayPasses) bits.push(u.dayPasses + ' day pass' + (u.dayPasses === 1 ? '' : 'es'));
+      if (u.passUntil) bits.push('<span class="tag ok">pass on</span>');
+      return bits.join(' · ');
+    };
+    const locked = (u) => u.id === r.me || u.owner;
     main().innerHTML = `<div class="panel"><div class="hd"><h2>Accounts</h2><button class="btn primary" id="uAdd">+ Add account</button></div>
-      <div class="tablewrap"><table class="list"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Attempts</th><th></th></tr></thead><tbody>
-      ${r.users.map((u) => `<tr${u.disabled ? ' style="opacity:.55"' : ''}><td><b>${esc(u.name)}</b>${u.disabled ? ' <span class="tag grey">Off</span>' : ''}</td><td>${esc(u.email)}</td><td>${role[u.role]}</td><td class="num">${u.attempts}</td>
-        <td class="nowrap">${u.role === 'admin' ? '' : `<button class="btn small" data-act="reset" data-u="${u.id}">Reset password</button>
-          <button class="btn small" data-act="role" data-role="${u.role === 'master' ? 'student' : 'master'}" data-u="${u.id}">Make ${u.role === 'master' ? 'student' : 'quiz master'}</button>
+      ${r.requireCredits ? '' : '<div class="note info" style="margin-bottom:10px">Credits are turned off in Site settings: every student can take quizzes for free.</div>'}
+      <div class="tablewrap"><table class="list"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Credits</th><th>Tries</th><th></th></tr></thead><tbody>
+      ${r.users.map((u) => `<tr${u.disabled ? ' style="opacity:.55"' : ''}><td><b>${esc(u.name)}</b>${u.disabled ? ' <span class="tag grey">Off</span>' : ''}${u.owner ? ' <span class="tag">Main admin</span>' : ''}${u.id === r.me ? ' <span class="tag">You</span>' : ''}</td>
+        <td>${esc(u.email)}</td><td>${locked(u) ? role[u.role] : roleSelect(u)}</td><td class="nowrap">${wallet(u)}</td><td class="num">${u.attempts}</td>
+        <td class="nowrap">${u.role === 'student' ? `<button class="btn small" data-credits="${u.id}">Credits &amp; passes</button> ` : ''}${locked(u) ? '' : `<button class="btn small" data-act="reset" data-u="${u.id}">Reset password</button>
           <button class="btn small${u.disabled ? '' : ' danger'}" data-act="${u.disabled ? 'enable' : 'disable'}" data-u="${u.id}">${u.disabled ? 'Turn on' : 'Turn off'}</button>`}</td></tr>`).join('')}
       </tbody></table></div></div>`;
     $$('[data-act]').forEach((b) => { b.onclick = async () => {
-      const x = await api('/master/users/' + b.dataset.u, { action: b.dataset.act, role: b.dataset.role });
-      if (x.tempPassword) dialog('Temporary password', `<p>Give this temporary password to the student. They choose their own when they sign in.</p><div class="code-box">${esc(x.tempPassword)}</div>`);
+      const x = await api('/master/users/' + b.dataset.u, { action: b.dataset.act });
+      if (x.tempPassword) dialog('Temporary password', `<p>Give this temporary password to the person. They choose their own when they sign in.</p><div class="code-box">${esc(x.tempPassword)}</div>`);
       else toast('Done');
       showUsers();
     }; });
+    $$('[data-rolefor]').forEach((sel) => { sel.onchange = async () => {
+      const u = r.users.find((x) => x.id === sel.dataset.rolefor);
+      const to = sel.value;
+      const msg = to === 'admin' ? `Make ${u.name} an admin? Admins can do everything you can: add accounts, give credits and change site settings.`
+        : `Make ${u.name} a ${role[to].toLowerCase()}?` + (to === 'master' ? ' Quiz masters manage courses, questions, quizzes and grades, but not accounts, credits or site settings.' : '');
+      if (!(await App.confirmBox('Change role', msg, 'Change'))) { sel.value = u.role; return; }
+      try { await api('/master/users/' + u.id, { action: 'role', role: to }); toast('Done'); } catch (e) { toast(e.message, true); }
+      showUsers();
+    }; });
+    $$('[data-credits]').forEach((b) => { b.onclick = () => creditsDialog(b.dataset.credits); });
     $('#uAdd').onclick = () => dialog('Add account', `<div class="field"><label for="nuName">Name</label><input type="text" id="nuName"></div>
       <div class="field"><label for="nuEmail">Email</label><input type="email" id="nuEmail"></div>
-      <div class="field"><label for="nuRole">Role</label><select id="nuRole"><option value="student">Student</option><option value="master">Quiz master</option></select></div>`, {
+      <div class="field"><label for="nuRole">Role</label><select id="nuRole"><option value="student">Student</option><option value="master">Quiz master</option><option value="admin">Admin</option></select>
+        <div class="hint">Quiz masters manage courses, questions, quizzes and grades. Admins can also add accounts, give credits and change site settings.</div></div>`, {
       buttons: [{ label: 'Cancel' }, { label: 'Add', primary: true, onClick: async (ov) => {
         const x = await api('/master/users', { name: $('#nuName', ov).value, email: $('#nuEmail', ov).value, role: $('#nuRole', ov).value });
         showUsers();
@@ -480,13 +502,45 @@
     });
   }
 
+  async function creditsDialog(id) {
+    const r = await api('/master/users/' + id + '/credits');
+    const change = (n, one, many) => n ? (n > 0 ? '+' : '') + n + ' ' + (Math.abs(n) === 1 ? one : many) : '';
+    dialog('Credits & passes: ' + r.name, `
+      <div class="statgrid" style="margin-bottom:14px"><div class="stat"><b>${r.credits}</b><span>Credits</span></div>
+        <div class="stat"><b>${r.dayPasses}</b><span>Day passes not used</span></div>
+        ${r.passUntil ? `<div class="stat"><b>On</b><span>Pass until ${esc(fmtDate(r.passUntil))}</span></div>` : ''}</div>
+      <div class="row" style="gap:12px;align-items:flex-end">
+        <div class="field" style="margin:0"><label for="cAdd">Add credits</label><input type="number" id="cAdd" value="0" step="1" style="width:110px"></div>
+        <div class="field" style="margin:0"><label for="pAdd">Add day passes</label><input type="number" id="pAdd" value="0" step="1" style="width:110px"></div>
+      </div>
+      <div class="field" style="margin-top:10px"><label for="cNote">Note (optional)</label><input type="text" id="cNote" maxlength="200" placeholder="e.g. GCash ref 1234, ₱100"></div>
+      <div class="hint">1 credit = 1 quiz try. A day pass gives 24 hours of quizzes, starting when the student starts a quiz with no credits left. Use a minus number to take some away.</div>
+      <h3 class="settings-h" style="margin-top:16px">History</h3>
+      ${r.log.length ? `<div class="tablewrap" style="max-height:220px;overflow:auto"><table class="list"><tbody>${r.log.map((l) => `<tr><td class="nowrap small">${esc(fmtDate(l.at))}</td>
+        <td class="nowrap"><b>${[change(l.credits, 'credit', 'credits'), change(l.dayPasses, 'day pass', 'day passes')].filter(Boolean).join(', ')}</b></td>
+        <td class="small">${esc(l.note)}${l.byName ? ' <span class="muted">(' + esc(l.byName) + ')</span>' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="small muted">Nothing yet.</div>'}`, {
+      wide: true,
+      buttons: [{ label: 'Close' }, { label: 'Save', primary: true, onClick: async (ov) => {
+        await api('/master/users/' + id + '/credits', { credits: $('#cAdd', ov).value, dayPasses: $('#pAdd', ov).value, note: $('#cNote', ov).value });
+        toast('Saved'); showUsers();
+      } }],
+    });
+  }
+
   async function showSettings() {
     const s = (await api('/master/settings')).settings;
-    main().innerHTML = `<div class="panel"><div class="hd"><h2>Site settings</h2></div><div class="bd" style="max-width:520px">
-      <div class="field"><label for="sName">Site name</label><input type="text" id="sName" value="${esc(s.siteName)}"><div class="hint">The last word is shown in gold in the top bar.</div></div>
+    main().innerHTML = `<div class="panel"><div class="hd"><h2>Site settings</h2></div><div class="bd" style="max-width:560px">
+      <div class="field"><label for="sName">Site name</label><input type="text" id="sName" value="${esc(s.siteName)}"></div>
       <label class="check"><input type="checkbox" id="sSignup"${s.studentSignup ? ' checked' : ''}> Students can create their own accounts</label>
+      <h3 class="settings-h" style="margin-top:18px">Credits and day passes</h3>
+      <label class="check"><input type="checkbox" id="sCredits"${s.requireCredits ? ' checked' : ''}> Students need a credit or a day pass to take a quiz</label>
+      <div class="hint" style="margin-bottom:10px">1 credit = 1 quiz try. A day pass = 24 hours of quizzes. You add them in Accounts after the student pays you. Quiz masters and admins never need them.</div>
+      <div class="field"><label for="sBuy">How to buy (shown to students)</label><textarea id="sBuy" rows="4" maxlength="600" placeholder="e.g. Send ₱20 per credit or ₱100 per day pass to GCash 09XX XXX XXXX, then message the reference number to …">${esc(s.buyInfo || '')}</textarea></div>
       <button class="btn primary" id="sSave" style="margin-top:10px">Save</button></div></div>`;
-    $('#sSave').onclick = async () => { await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked }); toast('Saved'); };
+    $('#sSave').onclick = async () => {
+      await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked, requireCredits: $('#sCredits').checked, buyInfo: $('#sBuy').value });
+      toast('Saved');
+    };
   }
 
   // ───────── Navigation ─────────

@@ -137,3 +137,22 @@ CREATE TABLE IF NOT EXISTS events (
   at         timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS events_attempt ON events (attempt_id);
+
+-- Credits and day passes (added by the admin by hand after the student pays).
+-- 1 credit = 1 quiz try. A day pass gives 24 hours of quizzes from the moment it is first used.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS credits integer NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS day_passes integer NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS pass_until timestamptz;
+-- how a try was paid: free | credit | pass
+ALTER TABLE attempts ADD COLUMN IF NOT EXISTS paid_with text;
+
+CREATE TABLE IF NOT EXISTS credit_log (
+  id         bigserial PRIMARY KEY,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  by_user    uuid REFERENCES users(id) ON DELETE SET NULL,  -- the admin who added it; null when used by the student
+  credits    integer NOT NULL DEFAULT 0,                    -- change: +5 added, -1 used
+  day_passes integer NOT NULL DEFAULT 0,
+  note       text NOT NULL DEFAULT '',
+  at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS credit_log_user ON credit_log (user_id, at);

@@ -22,6 +22,8 @@ A bar-style **essay reviewer for law students** (Philippines), at **https://revi
 | Scoring | Points set per question; overall score is a **percentage**. |
 | AI | **Free models only**: Gemini, NVIDIA (build.nvidia.com), Groq, OpenRouter free models; fallback chain. Owner is fine with essays being sent to these providers. OpenCode was ruled out (it's a coding tool, not an API). |
 | Size | Fewer than 100 students. |
+| Paying | Students need **credits or a day pass** to start a quiz. The owner adds them **by hand** in Accounts after the student pays (GCash, bank, cash); no online payment. **1 credit = 1 quiz try**; a **day pass = 24 hours** of quizzes, starting when the student starts a quiz with no credits left (order: running pass → credit → new pass). Signing up, joining courses and seeing results stay **free**. Staff never pay. |
+| Admins | The owner can make other people **admin** or **quiz master** (Accounts). The main admin (ADMIN_EMAIL from set-up) can't be changed or turned off by other admins; nobody can change their own account there. |
 | Domain | review.abnjworks.com already points to the server (13.229.161.163, same as quiz.abnjworks.com). |
 
 ## How grading works
@@ -47,8 +49,13 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
 
 ## Features
 - **Accounts**: students sign up (can be turned off in Site settings), optional join code on the form; roles `student`,
-  `master` (quiz master), `admin` (from `ADMIN_EMAIL`/`ADMIN_PASSWORD` at start). Admin adds accounts / resets passwords
-  (temporary password, must change on sign-in), turns accounts off, makes quiz masters. No email sending (no SMTP yet).
+  `master` (quiz master), `admin` (main admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD` at start, more can be added). Admin adds accounts / resets passwords
+  (temporary password, must change on sign-in), turns accounts off, changes roles (student / quiz master / admin). No email sending (no SMTP yet).
+- **Credits** (`src/credits.js`): `users.credits`, `users.day_passes`, `users.pass_until`; `attempts.paid_with` (free | credit | pass);
+  `credit_log` history. Charged inside the transaction that creates the attempt (`/student/start`), so a failed start costs nothing;
+  resuming costs nothing; deleting a try refunds a credit. Admin: Accounts → "Credits & passes" (add/remove with a note, history).
+  Site settings: "Students need a credit or a day pass" (`requireCredits`, default on) and "How to buy" text (`buyInfo`), shown to
+  students on the dashboard ("My credits") and when they can't start. Quiz rules screen says what starting will use.
 - **Courses**: join code (6 letters, no look-alikes), join link `/?join=CODE`, students list, archive, new code.
 - **Question bank**: CSV `QuestionID,Topic,Question,GuidedAnswer,Points` (loose header names; preview before saving; same ID updates);
   CSV download; editor with rubric editor; changing question/guided answer turns an approved rubric back to draft;
@@ -73,8 +80,8 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
 - Front end: plain HTML/CSS/JS, no build step. `assets/theme.css` = Exam Wizard's theme recolored + editorial overrides at the end;
   `assets/common.js` = `App` helpers (api with `X-Requested-With: fetch`, dialog, toast, topbar, `gradingHtml`).
 - POSTs need the `X-Requested-With: fetch` header (blocks cross-site posts). Session cookie `lr_sid`.
-- Tests: `npm test` (`test/run.js`): server side with in-memory DB and fake AI, 62 checks, must print `ALL PASSED`.
-- Browser tests: `npm run test:browser` (`test/browser.js`), Playwright + Chromium, 31 checks: rules screen, typing/saving,
+- Tests: `npm test` (`test/run.js`): server side with in-memory DB and fake AI, 83 checks, must print `ALL PASSED`.
+- Browser tests: `npm run test:browser` (`test/browser.js`), Playwright + Chromium, 32 checks: rules screen, typing/saving,
   paste blocked, tab switch and other-window warnings (pill, last-warning text), a short focus loss not counted, reload resumes
   and isn't counted, hand-in on the warning after the last one, result page, void mode, timer hand-in. Leaving the page is
   simulated by replacing `document.visibilityState` / `document.hasFocus()` before the page loads. Playwright is not a

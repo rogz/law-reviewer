@@ -78,6 +78,8 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     const stu = caller(ctx);
     ok((await stu('/auth/register', { name: 'Ana Santos', email: 'ana@test.local', password: 'student-pass' })).ok, 'student signs up');
     ok((await stu('/student/join', { code: joinCode })).ok, 'student joins the course');
+    const anaId = (await get('/master/users')).users.find((u) => u.email === 'ana@test.local').id;
+    await call('/master/users/' + anaId + '/credits', { credits: 3 });
 
     const page = await ctx.newPage();
     const errors = [];
@@ -88,6 +90,7 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await page.locator('#screen-rules').waitFor();
     ok((await page.textContent('#rTitle')) === 'Warnings quiz' && (await page.textContent('#rCount')) === '2', 'rules screen shows the quiz and 2 questions');
     ok((await page.textContent('#ruleFocus')).includes('2 warnings'), 'rules say 2 warnings are allowed');
+    ok((await page.textContent('#ruleCost')).includes('uses 1 credit'), 'rules say starting uses 1 credit');
     ok(await page.isDisabled('#startBtn'), 'Start is off until "I agree" is ticked');
     await page.check('#agree');
     await page.click('#startBtn');

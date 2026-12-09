@@ -32,6 +32,7 @@
     const r = await api('/student/quiz/' + encodeURIComponent(quizId));
     const q = r.quiz;
     if (q.openAttempt) return begin(q.openAttempt);
+    const w = r.wallet;
     $('#rTitle').textContent = q.title;
     $('#rCourse').textContent = q.courseName;
     $('#rCount').textContent = q.questionCount;
@@ -46,6 +47,14 @@
     else if (q.status === 'closed') blocked = 'This quiz is closed.';
     else if (q.maxAttempts && q.used >= q.maxAttempts) blocked = 'You have used all your tries for this quiz.';
     else if (!q.questionCount) blocked = 'This quiz has no questions ready yet. Tell your quiz master.';
+    else if (w.required && !w.canStart) blocked = 'You have no credits or day pass left. ' + (w.buyInfo || 'Ask your quiz master how to get more.');
+    $('#ruleCost').hidden = !w.required;
+    if (w.required) {
+      $('#ruleCost').innerHTML = w.passUntil ? '<b>Your day pass is on</b> until ' + esc(App.fmtDate(w.passUntil)) + ', so this quiz uses no credit.'
+        : w.credits > 0 ? '<b>Starting this quiz uses 1 credit.</b> You have ' + w.credits + '. Coming back to it later does not use another one.'
+        : w.dayPasses > 0 ? '<b>Starting this quiz starts a day pass:</b> 24 hours of quizzes from now.'
+        : '<b>You need a credit or a day pass</b> to start this quiz.';
+    }
     if (blocked) { $('#rBlocked').hidden = false; $('#rBlocked').textContent = blocked; }
     $('#agree').onchange = () => { $('#startBtn').disabled = !$('#agree').checked || !!blocked; };
     $('#startBtn').onclick = async () => {

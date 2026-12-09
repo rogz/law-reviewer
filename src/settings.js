@@ -4,6 +4,8 @@ const db = require('./db');
 const DEFAULTS = {
   siteName: process.env.SITE_NAME || 'Law Reviewer',
   studentSignup: true,
+  requireCredits: true,  // students need a credit (1 per quiz try) or a day pass to start a quiz
+  buyInfo: '',           // shown to students: how to buy credits or a day pass (e.g. GCash number and prices)
   // AI providers, tried in this order; the next one is used when one fails or hits its free limit
   aiOrder: ['gemini', 'nvidia', 'groq', 'openrouter'],
   aiModels: {},          // provider → model name; empty = the default in src/ai.js

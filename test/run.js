@@ -114,10 +114,23 @@ function client(base) {
     ok((await stu('/student/join', { code: joinCode.toLowerCase() })).ok, 'joins with the code (any letter case)');
     const home = await stu('/student/home');
     ok(home.quizzes.length === 1 && home.quizzes[0].status === 'open', 'quiz shows on the dashboard');
+    // ── Credits and day passes ──
+    const noCred = await stu('/student/start', { quizId: quiz.id });
+    ok(noCred.code === 'NO_CREDITS', 'no credits: cannot start a quiz');
+    ok((await stu('/student/home')).wallet.canStart === false, 'dashboard says there are no credits');
+    await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: 'GCash 0917 000 0000' });
+    ok((await stu('/student/start', { quizId: quiz.id })).error.includes('GCash 0917'), 'the "how to buy" text is shown');
+    const anaId = (await admin('/master/users')).users.find((u) => u.email === 'ana@test.local').id;
+    ok((await admin('/master/users/' + anaId + '/credits', { credits: 2, dayPasses: 1, note: 'GCash ref 123' })).ok, 'admin adds 2 credits and 1 day pass');
+    ok(!(await admin('/master/users/' + anaId + '/credits', { credits: -5 })).ok, 'cannot take away more than the student has');
+    ok((await stu('/master/users/' + anaId + '/credits', { credits: 50 })).code === 'FORBIDDEN', 'students cannot give themselves credits');
     const st = await stu('/student/start', { quizId: quiz.id });
     ok(st.ok, 'quiz started');
+    let w = (await stu('/student/home')).wallet;
+    ok(w.credits === 1 && w.dayPasses === 1 && !w.passUntil, 'starting used 1 credit (1 left, day pass kept)');
     const st2 = await stu('/student/start', { quizId: quiz.id });
     ok(st2.attemptId === st.attemptId && st2.resumed, 'starting again resumes the same attempt');
+    ok((await stu('/student/home')).wallet.credits === 1, 'resuming does not use another credit');
     let at = (await stu('/student/attempt/' + st.attemptId)).attempt;
     ok(at.questions.length === 3 && !JSON.stringify(at).includes('Guided answer'), '3 questions drawn; guided answers never sent while taking it');
     ok((await stu('/student/attempt/' + st.attemptId + '/save', { answers: { 1: 'draft text' } })).ok, 'draft saved');
@@ -157,6 +170,7 @@ function client(base) {
     // ── AI down: retries, then the quiz master can see it ──
     const st3 = await stu('/student/start', { quizId: quiz.id });
     ok(st3.ok && st3.attemptId !== st.attemptId, 'second try started');
+    ok((await stu('/student/home')).wallet.credits === 0, 'second try used the last credit');
     aiBroken = true;
     await stu('/student/attempt/' + st3.attemptId + '/submit', { answers: { 1: 'Valid. Lex loci.', 2: 'Valid lex loci', 3: 'Valid three words' } });
     await worker.tick(); await new Promise((res) => setTimeout(res, 200));
@@ -173,10 +187,13 @@ function client(base) {
     // ── Void mode and time limit ──
     await admin('/master/quizzes', { id: quiz.id, courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, focusWarnings: 0, focusAction: 'void', published: true });
     const st4 = await stu('/student/start', { quizId: quiz.id });
+    w = (await stu('/student/home')).wallet;
+    ok(st4.ok && w.dayPasses === 0 && w.passUntil && new Date(w.passUntil) - Date.now() > 23.9 * 3600e3, 'no credits left: the day pass starts (24 hours)');
     const lv = await stu('/student/attempt/' + st4.attemptId + '/leave', { event: 'TAB_SWITCH' });
     ok(lv.status === 'VOIDED', 'void mode with 0 warnings: leaving voids the quiz');
     await admin('/master/quizzes', { id: quiz.id, courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, timeLimitMin: 1, focusAction: 'record', published: true });
     const st5 = await stu('/student/start', { quizId: quiz.id });
+    ok(st5.ok && (await db.one('SELECT paid_with FROM attempts WHERE id = $1', [st5.attemptId])).paid_with === 'pass', 'while the pass is on, quizzes are free');
     const rec = await stu('/student/attempt/' + st5.attemptId + '/leave', { event: 'TAB_SWITCH' });
     ok(rec.recorded && rec.status === 'IN_PROGRESS', 'record mode: leaving is only noted');
     await db.query(`UPDATE attempts SET deadline = now() - interval '5 minutes' WHERE id = $1`, [st5.attemptId]);
@@ -199,6 +216,33 @@ function client(base) {
     ok(!r.visible && r.scorePct === null && r.answers[0].grading === null && r.answers[0].guidedAnswer === null, 'manual release: scores hidden until released');
     await admin('/master/quizzes/' + quiz.id + '/flags', { released: true });
     ok((await stu('/student/result/' + st.attemptId)).result.visible, 'released: scores shown');
+
+    // ── Refund, staff, credits off ──
+    await db.query(`UPDATE users SET pass_until = now() - interval '1 minute' WHERE id = $1`, [anaId]);
+    ok((await admin('/master/attempts/' + st3.attemptId + '/delete', {})).ok && (await stu('/student/home')).wallet.credits === 1, 'deleting a try gives its credit back');
+    const log = (await admin('/master/users/' + anaId + '/credits')).log;
+    ok(log.length === 5 && log.some((l) => l.note === 'GCash ref 123' && l.byName), 'credit history kept, with notes');
+    await admin('/master/quizzes', { id: quiz.id, courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, maxAttempts: 0, published: true });
+    const adminTry = await admin('/student/start', { quizId: quiz.id });
+    ok(adminTry.ok && (await db.one('SELECT paid_with FROM attempts WHERE id = $1', [adminTry.attemptId])).paid_with === 'free', 'staff take quizzes for free');
+    await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: false, buyInfo: '' });
+    await db.query('UPDATE users SET credits = 0 WHERE id = $1', [anaId]);
+    const freeTry = await other('/student/join', { code: joinCode }) && await other('/student/start', { quizId: quiz.id });
+    ok(freeTry.ok, 'credits turned off: students start for free');
+
+    // ── Admins and quiz masters ──
+    const nu = await admin('/master/users', { name: 'Second Admin', email: 'second@test.local', role: 'admin' });
+    ok(nu.ok && nu.tempPassword, 'admin adds another admin');
+    const second = client(BASE);
+    await second('/auth/login', { email: 'second@test.local', password: nu.tempPassword });
+    await second('/auth/password', { current: nu.tempPassword, password: 'second-pass-1' });
+    const seen = await second('/master/users');
+    ok(seen.ok, 'the new admin can open Accounts');
+    const mainId = seen.users.find((u) => u.email === 'admin@test.local').id;
+    ok((await second('/master/users/' + mainId, { action: 'disable' })).code === 'OWNER', 'the main admin cannot be turned off by another admin');
+    ok((await second('/master/users/' + mainId, { action: 'role', role: 'student' })).code === 'OWNER', "the main admin's role cannot be changed");
+    ok((await admin('/master/users/' + anaId, { action: 'role', role: 'master' })).ok, 'a student is made quiz master');
+    ok((await stu('/master/courses')).ok && (await stu('/master/users')).code === 'FORBIDDEN', 'quiz masters see courses but not Accounts');
 
     const exp = await fetch(BASE + '/api/master/quizzes/' + quiz.id + '/results.csv');
     ok(exp.status === 401 || exp.status === 403, 'results CSV needs sign-in');
