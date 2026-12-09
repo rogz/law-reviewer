@@ -348,3 +348,16 @@ a.kpi:hover { border-color: var(--bar); box-shadow: 0 4px 14px rgba(0,0,0,.08); 
 .attn li:last-child { border-bottom: 0; }
 .attn .tag { flex: none; }
 .allgood { display: flex; gap: 10px; align-items: center; color: var(--ok); font-weight: 600; }
+
+/* Drag-and-drop upload */
+.dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 26px 16px; text-align: center; cursor: pointer;
+  border: 2px dashed #bdbdbd; background: var(--panel-alt); transition: border-color .12s, background .12s; }
+.dropzone:hover, .dropzone:focus-within { border-color: var(--bar); }
+.dropzone.over { border-color: var(--red); background: #fff1f3; }
+.dropzone.has-file { border-style: solid; border-color: var(--ok); background: #f3faf4; }
+.dropzone input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.dropzone b { font-size: 16px; overflow-wrap: anywhere; }
+.dz-icon { width: 34px; height: 34px; margin-bottom: 4px; background: var(--bar); -webkit-mask: var(--dz) center / contain no-repeat; mask: var(--dz) center / contain no-repeat;
+  --dz: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M12 15V3'/><path d='M7 8l5-5 5 5'/><path d='M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4'/></svg>"); }
+.dropzone.has-file .dz-icon { background: var(--ok); }
+body.drop-page #main { outline: 3px dashed var(--red); outline-offset: 6px; }

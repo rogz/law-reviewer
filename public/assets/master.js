@@ -168,14 +168,14 @@
       const rows = bank.filter((q) => (!t || q.topic === t) && (!s || (q.qcode + ' ' + q.question + ' ' + q.topic).toLowerCase().includes(s)));
       $('#bRows').innerHTML = rows.length ? rows.map((q) => `<tr${q.archived ? ' style="opacity:.5"' : ''}><td class="nowrap"><b>${esc(q.qcode)}</b></td><td>${esc(q.topic)}</td>
         <td><div class="clamp">${esc(q.question)}</div></td><td class="num">${pts(q.points)}</td><td>${q.archived ? '<span class="tag grey">Archived</span>' : rubricTag(q.rubricStatus)}</td>
-        <td><button class="btn small" data-q="${q.id}">Open</button></td></tr>`).join('') : '<tr><td colspan="6" class="empty">No questions yet. Upload a CSV or add one.</td></tr>';
+        <td><button class="btn small" data-q="${q.id}">Open</button></td></tr>`).join('') : '<tr><td colspan="6" class="empty">No questions yet. Drag a CSV file onto this page, or use Upload CSV or + Add question. <a href="/assets/sample-questions.csv" download="sample-questions.csv">Download a sample CSV</a> to see the format.</td></tr>';
       $$('[data-q]').forEach((b) => { b.onclick = () => editQuestion(bank.find((q) => q.id === b.dataset.q)); });
     };
     draw();
     $('#bTopic').onchange = draw; $('#bSearch').oninput = draw;
     $('#bCourse').onchange = () => { state.courseId = $('#bCourse').value; localStorage.setItem('lr-course', state.courseId); showBank(); };
     $('#bAdd').onclick = () => editQuestion(null);
-    $('#bImport').onclick = importCsv;
+    $('#bImport').onclick = () => importCsv();
     if ($('#bGen')) $('#bGen').onclick = () => generateAll(noRubric);
   }
 
@@ -192,8 +192,11 @@
     showBank();
   }
 
-  function importCsv() {
+  function importCsv(firstFile) {
     const d = dialog('Upload questions (CSV)', `
+      <div class="note info" style="margin:0 0 12px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+        <span><b>New to this?</b> Download the sample, open it in Excel or Google Sheets, replace the examples with your questions, and save it as CSV.</span>
+        <a class="btn small" href="/assets/sample-questions.csv" download="sample-questions.csv">Download sample CSV</a></div>
       <p style="margin-top:0">Save your spreadsheet as <b>CSV UTF-8</b> with these columns in the first row:</p>
       <table class="list" style="margin-bottom:12px"><thead><tr><th>Column</th><th>What to put</th></tr></thead><tbody>
         <tr><td><b>QuestionID</b></td><td>Your own ID, e.g. PIL-001 (optional; uploading the same ID again updates that question)</td></tr>
@@ -201,7 +204,12 @@
         <tr><td><b>Question</b></td><td>The essay question</td></tr>
         <tr><td><b>GuidedAnswer</b></td><td>The guided / suggested answer the AI grades against</td></tr>
         <tr><td><b>Points</b></td><td>Points for this question (default 10)</td></tr></tbody></table>
-      <input type="file" id="csvFile" accept=".csv,text/csv">
+      <label class="dropzone" id="csvDrop">
+        <input type="file" id="csvFile" accept=".csv,text/csv">
+        <span class="dz-icon" aria-hidden="true"></span>
+        <b id="csvDropText">Drag your CSV file here</b>
+        <span class="small muted" id="csvDropHint">or click to choose it from your computer</span>
+      </label>
       <div id="csvPreview" style="margin-top:12px"></div>`, {
       wide: true,
       buttons: [{ label: 'Cancel' }, { label: 'Add to the bank', primary: true, id: 'csvSave', onClick: async (ov) => {
@@ -210,8 +218,17 @@
         toast(`${r.added} added, ${r.updated} updated${r.skipped ? ', ' + r.skipped + ' skipped' : ''}`); showBank();
       } }],
     });
-    $('#csvFile', d.el).onchange = async (e) => {
-      const f = e.target.files[0]; if (!f) return;
+    const zone = $('#csvDrop', d.el);
+    const load = async (f) => {
+      if (!f) return;
+      zone.classList.add('has-file');
+      $('#csvDropText', d.el).textContent = f.name;
+      $('#csvDropHint', d.el).textContent = 'Drop another file here, or click, to choose a different one';
+      if (/\.(xlsx?|ods|numbers)$/i.test(f.name)) {
+        d.el.__csv = null;
+        $('#csvPreview', d.el).innerHTML = '<div class="note bad">That is a spreadsheet file, not a CSV. In Excel choose <b>File → Save As</b> and pick <b>CSV UTF-8 (Comma delimited)</b>, then drop that file here. (Google Sheets: File → Download → Comma-separated values.)</div>';
+        return;
+      }
       const text = await f.text();
       try {
         const r = await api('/master/courses/' + state.courseId + '/import', { csv: text });
@@ -222,7 +239,24 @@
             <td>${i.problems.length ? `<span class="tag bad">${esc(i.problems.join('; '))}</span>` : i.update ? '<span class="tag">Update</span>' : '<span class="tag ok">New</span>'}</td></tr>`).join('')}</tbody></table></div>`;
       } catch (err) { d.el.__csv = null; $('#csvPreview', d.el).innerHTML = `<div class="note bad">${esc(err.message)}</div>`; }
     };
+    $('#csvFile', d.el).onchange = (e) => load(e.target.files[0]);
+    ['dragenter', 'dragover'].forEach((ev) => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add('over'); }));
+    ['dragleave', 'dragend'].forEach((ev) => zone.addEventListener(ev, () => zone.classList.remove('over')));
+    zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); load(e.dataTransfer.files[0]); });
+    if (firstFile) load(firstFile);
   }
+
+  // Dropping a CSV anywhere on the Question bank page opens the upload box with it
+  const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+  const onBank = () => (location.hash || '#home') === '#bank' && !document.querySelector('.overlay');
+  document.addEventListener('dragover', (e) => { if (hasFiles(e) && onBank()) { e.preventDefault(); document.body.classList.add('drop-page'); } });
+  document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop-page'); });
+  document.addEventListener('drop', (e) => {
+    document.body.classList.remove('drop-page');
+    if (!hasFiles(e)) return;
+    e.preventDefault(); // never let the browser open a dropped file in place of the site
+    if (onBank() && e.dataTransfer.files[0]) importCsv(e.dataTransfer.files[0]);
+  });
 
   function rubricRow(k) {
     return `<div class="rubric-row"><select class="rk-part">${Object.entries(PART_NAMES).map(([v, n]) => `<option value="${v}"${k.part === v ? ' selected' : ''}>${n}</option>`).join('')}</select>

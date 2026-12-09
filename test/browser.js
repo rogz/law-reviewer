@@ -197,6 +197,39 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     ok(await page.isDisabled('#startBtn'), 'Start stays off outside Safe Exam Browser');
     await page.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/seb-rules.png' : '/dev/null' }).catch(() => {});
 
+    // ── Question bank: drag and drop a CSV ──
+    const mp = await adminCtx.newPage();
+    mp.on('pageerror', (e) => errors.push(e.message));
+    await mp.goto('/master#bank');
+    await mp.locator('#bRows').waitFor();
+    const drop = (sel, name, text) => mp.evaluate(([sel, name, text]) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([text], name, { type: name.endsWith('.csv') ? 'text/csv' : 'application/octet-stream' }));
+      const el = document.querySelector(sel);
+      for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+    }, [sel, name, text]);
+    const csv2 = 'QuestionID,Topic,Question,GuidedAnswer,Points\nQ9,Marriage,Dropped question?,Dropped answer.,10\n';
+    const sample = await mp.request.get('/assets/sample-questions.csv');
+    const sampleText = await sample.text();
+    ok(sample.ok() && sampleText.includes('QuestionID,Topic,Question,GuidedAnswer,Points'), 'the sample CSV can be downloaded');
+    await drop('#main', 'sample-questions.csv', sampleText);
+    await mp.locator('#csvPreview .note').waitFor();
+    ok((await mp.textContent('#csvPreview')).includes('2 of 2 questions are ready'), 'the sample CSV uploads as it is');
+    await mp.click('.dialog .x');
+    await drop('#main', 'more.csv', csv2);
+    await mp.locator('#csvPreview .note').waitFor();
+    ok((await mp.textContent('#csvDropText')) === 'more.csv', 'dropping a CSV on the page opens the upload box with that file');
+    ok((await mp.textContent('#csvPreview')).includes('1 of 1 questions are ready'), 'the dropped file is previewed');
+    await drop('#csvDrop', 'bank.xlsx', 'not a csv');
+    await mp.waitForFunction(() => document.querySelector('#csvPreview').textContent.includes('CSV UTF-8'));
+    ok(true, 'dropping an Excel file explains how to save it as CSV');
+    await drop('#csvDrop', 'more.csv', csv2);
+    await mp.waitForFunction(() => document.querySelector('#csvPreview').textContent.includes('ready to add'));
+    await mp.click('#csvSave');
+    await mp.waitForFunction(() => document.querySelector('#bRows').textContent.includes('Dropped question?'));
+    ok(true, 'dropped questions are added to the bank');
+    await mp.close();
+
     ok(errors.length === 0, 'no script errors on the pages' + (errors.length ? ': ' + errors.join(' | ') : ''));
   } catch (e) {
     console.error(e);

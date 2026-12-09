@@ -69,7 +69,9 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   `verified` only. `/seb-check` (and `/seb/check.seb`) is a test page. Inside SEB (`attempt.inSeb`) leaving is recorded, never
   warned or voided, client and server. Event `SEB` in the quiz log. No camera in Law Reviewer, so no camera/microphone settings.
 - **Courses**: join code (6 letters, no look-alikes), join link `/?join=CODE`, students list, archive, new code.
-- **Question bank**: CSV `QuestionID,Topic,Question,GuidedAnswer,Points` (loose header names; preview before saving; same ID updates);
+- **Question bank**: CSV `QuestionID,Topic,Question,GuidedAnswer,Points` (loose header names; preview before saving; same ID updates;
+  **drag and drop** onto the upload box or anywhere on the Question bank page; Excel files get "save as CSV UTF-8" help;
+  **sample CSV** for other quiz masters at `/assets/sample-questions.csv`, a copy of `docs/samples/private-international-law.csv` with a BOM for Excel);
   CSV download; editor with rubric editor; changing question/guided answer turns an approved rubric back to draft;
   delete = archive if already used. "Make rubrics with AI" for all questions without one (progress bar).
 - **Quizzes**: course, title, instructions, questions per student or per-topic counts, topic filter, time limit, opens/closes,

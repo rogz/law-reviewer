@@ -32,7 +32,7 @@ At least one key is needed; two or more give a fallback. They are tried in the o
 
 ## Question bank CSV
 
-First row: `QuestionID,Topic,Question,GuidedAnswer,Points`. Save as **CSV UTF-8**. Uploading a row with an existing QuestionID updates that question. Examples: [`docs/samples/`](docs/samples/).
+First row: `QuestionID,Topic,Question,GuidedAnswer,Points`. A ready-made sample is on the site at `/assets/sample-questions.csv` (also a **Download sample CSV** button in Upload questions). You can drag the file onto the Question bank page. Save as **CSV UTF-8**. Uploading a row with an existing QuestionID updates that question. Examples: [`docs/samples/`](docs/samples/).
 
 ## Putting it on the server (one time)
 
