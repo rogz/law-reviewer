@@ -39,12 +39,23 @@
       <div id="rInstr" class="note info pre" hidden style="margin-bottom:14px"></div>
       <h3>Rules</h3>
       <ul class="rules">
+        <li id="ruleSeb" hidden></li>
         <li id="ruleCost" hidden></li>
         <li id="ruleFocus"></li>
         <li id="ruleCopy"></li>
         <li><b>Your answers are saved as you type.</b> If your browser closes, open the quiz again to continue (the timer keeps running).</li>
         <li><b>Write in ALAC form:</b> Answer, Legal basis, Application, Conclusion. You are graded against the guided answer.</li>
       </ul>
+      <div class="note info" id="sebBox" hidden style="margin-bottom:14px">
+        <b>Open this quiz in Safe Exam Browser</b>
+        <ol style="margin:8px 0 10px;padding-left:20px">
+          <li>Install Safe Exam Browser (free, for Windows, Mac and iPad): <a href="https://safeexambrowser.org/download_en.html" target="_blank" rel="noopener">safeexambrowser.org</a>.
+            <a href="#" id="sebCheck">Test it</a> before your quiz.</li>
+          <li>Click the button below. Safe Exam Browser opens this quiz full screen; sign in there and start.</li>
+        </ol>
+        <a class="btn primary" id="sebOpen" href="#">Open in Safe Exam Browser</a>
+        <div class="small muted" id="sebMsg" style="margin-top:8px">Phones, Android tablets and Chromebooks can't run Safe Exam Browser: use a computer or an iPad.</div>
+      </div>
       <label class="check"><input type="checkbox" id="agree"> <span id="agreeText">I have read the rules.</span></label>
       <div class="row" style="margin-top:14px"><button class="btn primary big" id="startBtn" disabled>Start quiz</button><a class="btn" href="/student">Back</a></div>
       <div class="note bad" id="rBlocked" hidden style="margin-top:12px"></div>
@@ -84,7 +95,7 @@
     <div style="font-size:44px" id="doneIcon">✓</div>
     <h2 id="doneTitle">Quiz handed in</h2>
     <p id="doneText" class="muted">Your answers are being graded. This usually takes a minute or two.</p>
-    <div class="row" style="justify-content:center"><a class="btn primary" id="doneResult" href="#">See my result</a><a class="btn" href="/student">My quizzes</a></div>
+    <div class="row" style="justify-content:center"><a class="btn primary" id="doneResult" href="#">See my result</a><a class="btn" href="/student">My quizzes</a><a class="btn" id="doneQuit" href="/seb-quit" hidden>Quit Safe Exam Browser</a></div>
   </div></div>
 </main>
 
@@ -101,6 +112,7 @@
   </div>
 </div>
 <script src="/assets/common.js"></script>
+<script src="/assets/seb-js.js"></script>
 <script src="/assets/quiz.js"></script>
 </body>
 </html>

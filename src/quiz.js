@@ -68,6 +68,7 @@ function cleanQuiz(b) {
     focus_warnings: int(b.focusWarnings, 2, 0, 10),
     focus_action: ['submit', 'void', 'record'].includes(b.focusAction) ? b.focusAction : 'submit',
     block_copy_paste: bool(b.blockCopyPaste, true),
+    require_seb: bool(b.requireSeb, false),
     show_guided: bool(b.showGuided, true),
     release_mode: b.releaseMode === 'manual' ? 'manual' : 'immediate',
     published: bool(b.published, false),
@@ -78,7 +79,7 @@ function publicQuiz(q) {
   return {
     id: q.id, courseId: q.course_id, courseName: q.course_name, title: q.title, instructions: q.instructions, drawCount: q.draw_count,
     topics: q.topics || [], topicCounts: q.topic_counts || {}, timeLimitMin: q.time_limit_min, opensAt: q.opens_at, closesAt: q.closes_at,
-    maxAttempts: q.max_attempts, focusWarnings: q.focus_warnings, focusAction: q.focus_action, blockCopyPaste: q.block_copy_paste,
+    maxAttempts: q.max_attempts, focusWarnings: q.focus_warnings, focusAction: q.focus_action, blockCopyPaste: q.block_copy_paste, requireSeb: q.require_seb,
     showGuided: q.show_guided, releaseMode: q.release_mode, released: q.released, published: q.published, archived: q.archived,
     status: windowStatus(q),
   };

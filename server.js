@@ -10,6 +10,7 @@ const path = require('path');
 const express = require('express');
 const db = require('./src/db');
 const auth = require('./src/auth');
+const seb = require('./src/seb');
 const { HttpError } = require('./src/util');
 const { getSettings } = require('./src/settings');
 
@@ -43,6 +44,16 @@ function createApp() {
   api.use(auth.loadUser);
   api.use(express.json({ limit: '1mb' }));
   api.use(auth.sameSiteOnly);
+  // Safe Exam Browser's JavaScript API key (SEB for Mac/iPad may not send the key header): remembered like the header
+  api.post('/seb-key', (req, res) => {
+    const b = req.body || {};
+    const quizId = String(b.quizId || '').toLowerCase();
+    if (!/^([0-9a-f-]{36}|check)$/.test(quizId)) return res.json({ ok: true, level: null });
+    let level = seb.checkJs(req, quizId, b.url, b.configKey);
+    if (level === 'detected' && seb.fromCookie(req, quizId) === 'verified') level = 'verified';
+    if (level) seb.rememberLevel(req, res, quizId, level);
+    res.json({ ok: true, level });
+  });
   api.use('/auth', require('./src/routes/auth'));
   api.use('/student', require('./src/routes/student'));
   api.use('/master', require('./src/routes/master'));
@@ -68,7 +79,29 @@ function createApp() {
   }, page('index.html'));
   app.get('/student', page('student.html'));
   app.get('/master', page('master.html'));
-  app.get('/quiz', page('quiz.html'));
+  app.get('/quiz', (req, res, next) => {
+    const id = String(req.query.id || '').toLowerCase();
+    if (/^[0-9a-f-]{36}$/.test(id)) seb.rememberPage(req, res, id);
+    next();
+  }, page('quiz.html'));
+  // Safe Exam Browser: the settings file for a quiz (or the test page), a test page, and the page SEB quits on
+  app.get('/seb/:file', (req, res) => {
+    const m = /^([0-9a-f-]{36}|check)\.seb$/i.exec(req.params.file);
+    if (!m) return res.status(404).type('text').send('Not found');
+    res.set('Cache-Control', 'no-store').type('application/seb').set('Content-Disposition', 'attachment; filename="quiz.seb"')
+      .send(seb.plist(seb.settings(seb.baseUrl(req), m[1].toLowerCase())));
+  });
+  app.get('/seb-check', (req, res) => {
+    const level = seb.rememberPage(req, res, 'check');
+    const msg = level === 'verified' ? '✓ Safe Exam Browser works on this computer, with this site\'s settings. You are ready for your quizzes.'
+      : level === 'detected' ? '✓ Safe Exam Browser works on this computer (its settings could not be fully checked; tell your quiz master if a quiz refuses to start).'
+      : seb.isSebAgent(req.get('user-agent')) ? 'Safe Exam Browser is open, checking…' : 'This page is not open in Safe Exam Browser.';
+    res.set('Cache-Control', 'no-store').type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Safe Exam Browser check</title>
+<link rel="stylesheet" href="/assets/theme.css"></head><body><main class="wrap" style="max-width:640px"><div class="panel"><div class="hd"><h2>Safe Exam Browser check</h2></div>
+<div class="bd"><p id="msg" style="font-size:17px">${msg}</p><p><a class="btn" href="/seb-quit">Quit Safe Exam Browser</a></p></div></div></main>
+<script src="/assets/seb-js.js"></script><script>${level ? '' : `sebJsKey('check').then(function (l) { if (l) document.getElementById('msg').textContent = l === 'verified' ? '✓ Safe Exam Browser works on this computer, with this site\\'s settings. You are ready for your quizzes.' : '✓ Safe Exam Browser works on this computer (its settings could not be fully checked).'; });`}</script></body></html>`);
+  });
+  app.get('/seb-quit', (req, res) => res.type('html').send('<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Done</title><body style="font:16px Helvetica,Arial,sans-serif;padding:40px;text-align:center"><p>You can close Safe Exam Browser now.</p></body>'));
   app.get('/result', page('result.html'));
   app.use(express.static(pub, { index: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 

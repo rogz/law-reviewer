@@ -505,13 +505,13 @@ router.post('/users/:id/credits', adminOnly, async (req, res) => {
 
 router.get('/settings', adminOnly, async (req, res) => {
   const s = await getSettings();
-  res.json({ ok: true, settings: { siteName: s.siteName, studentSignup: s.studentSignup, requireCredits: s.requireCredits, buyInfo: s.buyInfo } });
+  res.json({ ok: true, settings: { siteName: s.siteName, studentSignup: s.studentSignup, requireCredits: s.requireCredits, buyInfo: s.buyInfo, sebStrict: s.sebStrict } });
 });
 
 router.post('/settings', adminOnly, async (req, res) => {
   const b = req.body || {};
   await saveSettings({ siteName: str(b.siteName, 80) || 'Law Reviewer', studentSignup: bool(b.studentSignup, true),
-    requireCredits: bool(b.requireCredits, true), buyInfo: str(b.buyInfo, 600) });
+    requireCredits: bool(b.requireCredits, true), buyInfo: str(b.buyInfo, 600), sebStrict: bool(b.sebStrict, false) });
   res.json({ ok: true });
 });
 

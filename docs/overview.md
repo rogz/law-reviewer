@@ -24,6 +24,7 @@ A bar-style **essay reviewer for law students** (Philippines), at **https://revi
 | Size | Fewer than 100 students. |
 | Paying | Students need **credits or a day pass** to start a quiz. The owner adds them **by hand** in Accounts after the student pays (GCash, bank, cash); no online payment. **1 credit = 1 quiz try**; a **day pass = 24 hours** of quizzes, starting when the student starts a quiz with no credits left (order: running pass → credit → new pass). Signing up, joining courses and seeing results stay **free**. Staff never pay. |
 | Admins | The owner can make other people **admin** or **quiz master** (Accounts). The main admin (ADMIN_EMAIL from set-up) can't be changed or turned off by other admins; nobody can change their own account there. |
+| Safe Exam Browser | Owner wants takers to **use SEB**: per-quiz option "Students must use Safe Exam Browser", **on by default for new quizzes**. Outside SEB (quizzes without it), switching tabs / Alt+Tab **warns** as before. Inside SEB leaving is **only recorded** (SEB blocks tabs and other apps; Exam Wizard lesson: a flickering SEB pop-up voided a student). Staff can test quizzes without SEB. |
 | Domain | review.abnjworks.com already points to the server (13.229.161.163, same as quiz.abnjworks.com). |
 
 ## How grading works
@@ -56,6 +57,17 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   resuming costs nothing; deleting a try refunds a credit. Admin: Accounts → "Credits & passes" (add/remove with a note, history).
   Site settings: "Students need a credit or a day pass" (`requireCredits`, default on) and "How to buy" text (`buyInfo`), shown to
   students on the dashboard ("My credits") and when they can't start. Quiz rules screen says what starting will use.
+- **Safe Exam Browser** (`src/seb.js`, ported from Exam Wizard's `src/seb.js` with its fixes, commits 54a8e72 and 8c68a1c there):
+  `/seb/<quizId>.seb` = plain XML settings (start page `/quiz?id=…`, quit page `/seb-quit`, `browserWindowWebView: 3` so SEB for Mac
+  uses the modern engine, not the deprecated classic WebView). The quiz page offers a `sebs://…/seb/<id>.seb` link and install steps.
+  SEB sends `X-SafeExamBrowser-ConfigKeyHash` = sha256(URL + Config Key); Config Key = sha256 of the settings as compact JSON (keys
+  sorted ignoring case, without originatorVersion). Opening `/quiz?id=…` that way sets a signed 12-hour cookie `lrseb_…` for that quiz
+  (`verified`, or `detected` when the user agent says SEB but the key doesn't match). The modern Mac engine may not send the header,
+  so `public/assets/seb-js.js` sends `SafeExamBrowser.security.configKey` to `POST /api/seb-key` (`seb.checkJs`), same cookie.
+  `/student/start` needs it (`SEB_REQUIRED`), checked before any credit is used. **Not yet confirmed with a real SEB**: until then
+  `detected` is accepted; Site settings "Accept Safe Exam Browser only with this site's exact settings" (`sebStrict`) makes it
+  `verified` only. `/seb-check` (and `/seb/check.seb`) is a test page. Inside SEB (`attempt.inSeb`) leaving is recorded, never
+  warned or voided, client and server. Event `SEB` in the quiz log. No camera in Law Reviewer, so no camera/microphone settings.
 - **Courses**: join code (6 letters, no look-alikes), join link `/?join=CODE`, students list, archive, new code.
 - **Question bank**: CSV `QuestionID,Topic,Question,GuidedAnswer,Points` (loose header names; preview before saving; same ID updates);
   CSV download; editor with rubric editor; changing question/guided answer turns an approved rubric back to draft;
@@ -80,8 +92,8 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
 - Front end: plain HTML/CSS/JS, no build step. `assets/theme.css` = Exam Wizard's theme recolored + editorial overrides at the end;
   `assets/common.js` = `App` helpers (api with `X-Requested-With: fetch`, dialog, toast, topbar, `gradingHtml`).
 - POSTs need the `X-Requested-With: fetch` header (blocks cross-site posts). Session cookie `lr_sid`.
-- Tests: `npm test` (`test/run.js`): server side with in-memory DB and fake AI, 83 checks, must print `ALL PASSED`.
-- Browser tests: `npm run test:browser` (`test/browser.js`), Playwright + Chromium, 32 checks: rules screen, typing/saving,
+- Tests: `npm test` (`test/run.js`): server side with in-memory DB and fake AI, 97 checks, must print `ALL PASSED`.
+- Browser tests: `npm run test:browser` (`test/browser.js`), Playwright + Chromium, 34 checks: rules screen, typing/saving,
   paste blocked, tab switch and other-window warnings (pill, last-warning text), a short focus loss not counted, reload resumes
   and isn't counted, hand-in on the warning after the last one, result page, void mode, timer hand-in. Leaving the page is
   simulated by replacing `document.visibilityState` / `document.hasFocus()` before the page loads. Playwright is not a
@@ -102,10 +114,11 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   quiz master pages, in a browser with the fake AI). First commit made on the owner's PC.
 - Pushed to GitHub (`main`). The first Actions run passed the tests; the deploy step was skipped because the repo has no
   `SSH_HOST` secret yet. Browser tests added (see Code).
-- Owner has added the repo secrets, made the Neon project, and has Gemini, Groq and OpenRouter keys (setup-shared.sh now
-  also asks for the OpenRouter key).
-- **Not yet done**: first deploy; running
-  `setup-shared.sh`; testing with a real AI key (check the Gemini model name); real course content.
+- Repo secrets added, Neon project made, `setup-shared.sh` run (owner pasted the OpenRouter key into the NVIDIA question, then
+  fixed `.env` by hand), site live at review.abnjworks.com. setup-shared.sh now also asks for the OpenRouter key.
+- Deployed once (site running). Added since: UI icons, credits/day passes, more admins, Safe Exam Browser.
+- **Not yet done**: test with a real Safe Exam Browser (Windows and Mac) via `/seb-check`, then consider turning on `sebStrict`;
+  pressing Test for each AI key in AI grading (check the Gemini model name; owner has Gemini, Groq, OpenRouter; no NVIDIA key); real course content.
 
 ## Ideas not built yet
 - Sign in with the same account as Exam Wizard; email for password reset;

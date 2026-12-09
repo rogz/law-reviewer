@@ -273,7 +273,7 @@
 
   async function editQuiz(q, list) {
     const v = q || { courseId: state.courseId || list[0].id, title: '', instructions: '', drawCount: 5, topics: [], topicCounts: {}, timeLimitMin: 60, focusWarnings: 2, focusAction: 'submit',
-      blockCopyPaste: true, showGuided: true, releaseMode: 'immediate', maxAttempts: 0, published: false };
+      blockCopyPaste: true, requireSeb: true, showGuided: true, releaseMode: 'immediate', maxAttempts: 0, published: false };
     const d = dialog(q ? 'Edit quiz' : 'New quiz', `
       <div class="grid2"><div class="field"><label for="zCourse">Course</label><select id="zCourse"${q ? ' disabled' : ''}>${courseOptions(list, v.courseId)}</select></div>
         <div class="field"><label for="zTitle">Title</label><input type="text" id="zTitle" value="${esc(v.title)}" placeholder="e.g. PIL Quiz 1 — Conflict of Laws"></div></div>
@@ -292,6 +292,8 @@
           <option value="void"${v.focusAction === 'void' ? ' selected' : ''}>Void the quiz (no score)</option>
           <option value="record"${v.focusAction === 'record' ? ' selected' : ''}>Allow leaving; only record it</option></select></div></div>
       <label class="check"><input type="checkbox" id="zCopy"${v.blockCopyPaste ? ' checked' : ''}> Turn off copy and paste</label>
+      <label class="check"><input type="checkbox" id="zSeb"${v.requireSeb ? ' checked' : ''}> Students must use Safe Exam Browser</label>
+      <div class="hint">Safe Exam Browser (free, Windows / Mac / iPad) locks the computer during the quiz. Inside it, leaving the window is only recorded, never warned. Quiz masters and admins can test without it.</div>
       <h3 class="settings-h">Results</h3>
       <label class="check"><input type="radio" name="zRel" value="immediate"${v.releaseMode === 'immediate' ? ' checked' : ''}> Show scores and feedback as soon as they are graded</label>
       <label class="check"><input type="radio" name="zRel" value="manual"${v.releaseMode === 'manual' ? ' checked' : ''}> Hide them until I release them</label>
@@ -308,7 +310,7 @@
         await api('/master/quizzes', { id: q && q.id, courseId: $('#zCourse', ov).value, title: $('#zTitle', ov).value, instructions: $('#zInstr', ov).value,
           drawCount: $('#zDraw', ov) ? $('#zDraw', ov).value : v.drawCount, topics: byTopic ? [] : $$('[data-topic]:checked', ov).map((i) => i.dataset.topic), topicCounts: tc,
           timeLimitMin: $('#zTime', ov).value, opensAt: fromLocalInput($('#zOpen', ov).value), closesAt: fromLocalInput($('#zClose', ov).value), maxAttempts: $('#zTries', ov).value,
-          focusWarnings: $('#zWarn', ov).value, focusAction: $('#zAction', ov).value, blockCopyPaste: $('#zCopy', ov).checked, showGuided: $('#zGuided', ov).checked,
+          focusWarnings: $('#zWarn', ov).value, focusAction: $('#zAction', ov).value, blockCopyPaste: $('#zCopy', ov).checked, requireSeb: $('#zSeb', ov).checked, showGuided: $('#zGuided', ov).checked,
           releaseMode: $('[name=zRel]:checked', ov).value, published: $('#zPub', ov).checked });
         toast('Quiz saved'); showQuizzes();
       } }],
@@ -536,9 +538,12 @@
       <label class="check"><input type="checkbox" id="sCredits"${s.requireCredits ? ' checked' : ''}> Students need a credit or a day pass to take a quiz</label>
       <div class="hint" style="margin-bottom:10px">1 credit = 1 quiz try. A day pass = 24 hours of quizzes. You add them in Accounts after the student pays you. Quiz masters and admins never need them.</div>
       <div class="field"><label for="sBuy">How to buy (shown to students)</label><textarea id="sBuy" rows="4" maxlength="600" placeholder="e.g. Send ₱20 per credit or ₱100 per day pass to GCash 09XX XXX XXXX, then message the reference number to …">${esc(s.buyInfo || '')}</textarea></div>
+      <h3 class="settings-h" style="margin-top:18px">Safe Exam Browser</h3>
+      <label class="check"><input type="checkbox" id="sSebStrict"${s.sebStrict ? ' checked' : ''}> Accept Safe Exam Browser only with this site's exact settings</label>
+      <div class="hint">Leave this off until a student has opened <a href="/seb-check" target="_blank">the test page</a> in Safe Exam Browser and seen "with this site's settings". Off: any Safe Exam Browser is accepted.</div>
       <button class="btn primary" id="sSave" style="margin-top:10px">Save</button></div></div>`;
     $('#sSave').onclick = async () => {
-      await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked, requireCredits: $('#sCredits').checked, buyInfo: $('#sBuy').value });
+      await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked, requireCredits: $('#sCredits').checked, buyInfo: $('#sBuy').value, sebStrict: $('#sSebStrict').checked });
       toast('Saved');
     };
   }

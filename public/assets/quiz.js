@@ -33,6 +33,7 @@
     const q = r.quiz;
     if (q.openAttempt) return begin(q.openAttempt);
     const w = r.wallet;
+    const sb = r.seb;
     $('#rTitle').textContent = q.title;
     $('#rCourse').textContent = q.courseName;
     $('#rCount').textContent = q.questionCount;
@@ -47,7 +48,16 @@
     else if (q.status === 'closed') blocked = 'This quiz is closed.';
     else if (q.maxAttempts && q.used >= q.maxAttempts) blocked = 'You have used all your tries for this quiz.';
     else if (!q.questionCount) blocked = 'This quiz has no questions ready yet. Tell your quiz master.';
+    else if (sb.required && !sb.ok) blocked = sb.inSeb
+      ? 'Safe Exam Browser was found, but not with this quiz\'s settings. Quit it, then click "Open in Safe Exam Browser" on this page.'
+      : 'This quiz must be taken in Safe Exam Browser: follow the steps above.';
     else if (w.required && !w.canStart) blocked = 'You have no credits or day pass left. ' + (w.buyInfo || 'Ask your quiz master how to get more.');
+    $('#ruleSeb').hidden = !sb.required;
+    $('#ruleSeb').innerHTML = sb.ok ? '<b>You are in Safe Exam Browser.</b> Other apps are locked until you hand in.'
+      : '<b>This quiz must be taken in Safe Exam Browser</b>, which locks your computer while you answer.';
+    $('#sebBox').hidden = !sb.required || sb.ok || sb.inSeb;
+    $('#sebOpen').href = sb.launchUrl;
+    $('#sebCheck').href = sb.checkUrl;
     $('#ruleCost').hidden = !w.required;
     if (w.required) {
       $('#ruleCost').innerHTML = w.passUntil ? '<b>Your day pass is on</b> until ' + esc(App.fmtDate(w.passUntil)) + ', so this quiz uses no credit.'
@@ -71,6 +81,8 @@
     const a = r.attempt;
     st.attempt = a;
     if (a.status !== 'IN_PROGRESS') return finished(a.status, a.endReason);
+    // Inside Safe Exam Browser, leaving the window is only recorded (SEB blocks other apps; its own pop-ups must not warn or void)
+    if (a.inSeb) { a.focusAction = 'record'; st.inSeb = true; }
     st.clockOffset = new Date(a.serverNow).getTime() - Date.now();
     a.questions.forEach((q) => { st.answers[q.position] = q.answer || ''; });
     history.replaceState(null, '', '/quiz?id=' + encodeURIComponent(quizId || a.quizId));
@@ -167,6 +179,7 @@
       : 'Your answers are being graded. This usually takes a minute or two.');
     $('#doneResult').href = '/result?id=' + st.attempt.id;
     $('#doneResult').hidden = voided;
+    $('#doneQuit').hidden = !st.inSeb && !window.SafeExamBrowser;
     show('screen-done');
   }
 
@@ -269,6 +282,7 @@
     const me = await App.requireRole(['student', 'master', 'admin']);
     document.title = document.title.replace('{site}', me.site.name);
     if (!quizId) { location.href = '/student'; return; }
+    if (window.SafeExamBrowser) await window.sebJsKey(quizId); // SEB for Mac/iPad may not send its key header
     await showRules();
   })().catch((e) => {
     if (/signed out|wrong role/.test(e.message)) return;

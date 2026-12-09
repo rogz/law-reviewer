@@ -187,6 +187,16 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await page.locator('#screen-done').waitFor({ timeout: 10000 });
     ok((await page.textContent('#doneText')).startsWith('Time ran out'), 'timer at 0: handed in automatically');
 
+    // ── A quiz that needs Safe Exam Browser, opened in an ordinary browser ──
+    const sebQuiz = await call('/master/quizzes', { courseId: course.id, title: 'SEB quiz', drawCount: 2, requireSeb: true, published: true });
+    await page.goto('/quiz?id=' + sebQuiz.id);
+    await page.locator('#screen-rules').waitFor();
+    ok(await visible(page, '#sebBox'), 'SEB quiz in a normal browser: steps to open it in Safe Exam Browser');
+    ok((await page.getAttribute('#sebOpen', 'href')).startsWith('seb://localhost:') && (await page.getAttribute('#sebOpen', 'href')).endsWith('/seb/' + sebQuiz.id + '.seb'), 'the button opens the quiz in Safe Exam Browser');
+    await page.check('#agree');
+    ok(await page.isDisabled('#startBtn'), 'Start stays off outside Safe Exam Browser');
+    await page.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/seb-rules.png' : '/dev/null' }).catch(() => {});
+
     ok(errors.length === 0, 'no script errors on the pages' + (errors.length ? ': ' + errors.join(' | ') : ''));
   } catch (e) {
     console.error(e);

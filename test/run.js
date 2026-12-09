@@ -38,18 +38,24 @@ ai.setMock(async (messages) => {
 });
 
 function client(base) {
-  let cookie = '';
-  const call = async (path, body) => {
+  const jar = {};
+  const cookie = () => Object.entries(jar).map(([k, v]) => k + '=' + v).join('; ');
+  const keep = (res) => (res.headers.getSetCookie ? res.headers.getSetCookie() : []).forEach((c) => {
+    const [kv] = c.split(';'); const i = kv.indexOf('='); jar[kv.slice(0, i)] = kv.slice(i + 1);
+  });
+  const call = async (path, body, headers) => {
     const res = await fetch(base + '/api' + path, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: cookie(), ...(headers || {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const sc = res.headers.get('set-cookie');
-    if (sc) cookie = sc.split(';')[0];
+    keep(res);
     const ct = res.headers.get('content-type') || '';
     return ct.includes('json') ? res.json() : { ok: res.ok, text: await res.text() };
   };
+  /** Opens a page (not the API), e.g. as Safe Exam Browser with its headers. */
+  call.page = async (path, headers) => { const res = await fetch(base + path, { headers: { Cookie: cookie(), ...(headers || {}) }, redirect: 'manual' }); keep(res); return res; };
+  call.jar = jar;
   return call;
 }
 
@@ -229,6 +235,52 @@ function client(base) {
     await db.query('UPDATE users SET credits = 0 WHERE id = $1', [anaId]);
     const freeTry = await other('/student/join', { code: joinCode }) && await other('/student/start', { quizId: quiz.id });
     ok(freeTry.ok, 'credits turned off: students start for free');
+
+    // ── Safe Exam Browser ──
+    const seb = require('../src/seb');
+    await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: false, buyInfo: '', sebStrict: false });
+    const sq = await admin('/master/quizzes', { courseId: c.id, title: 'SEB quiz', drawCount: 2, focusWarnings: 0, focusAction: 'void', requireSeb: true, published: true });
+    const sebStu = client(BASE);
+    await sebStu('/auth/register', { name: 'Seb Student', email: 'seb@test.local', password: 'student-pass' });
+    await sebStu('/student/join', { code: joinCode });
+    let info = await sebStu('/student/quiz/' + sq.id);
+    ok(info.seb.required && !info.seb.ok && info.seb.launchUrl === BASE.replace(/^http/, 'seb') + '/seb/' + sq.id + '.seb', 'quiz page: SEB needed, with a seb:// link');
+    ok((await sebStu('/student/start', { quizId: sq.id })).code === 'SEB_REQUIRED', 'cannot start outside Safe Exam Browser');
+    const file = await (await fetch(BASE + '/seb/' + sq.id + '.seb')).text();
+    ok(file.includes('<key>startURL</key>\n  <string>' + BASE + '/quiz?id=' + sq.id + '</string>') && file.includes('<key>browserWindowWebView</key>\n  <integer>3</integer>'),
+      'settings file: starts on the quiz, forces the modern engine on Mac');
+    const SEB_UA = 'Mozilla/5.0 (Windows NT 10.0) SEB/3.7';
+    const pageUrl = BASE + '/quiz?id=' + sq.id;
+    const goodHash = seb.sha256(pageUrl + seb.configKey(seb.settings(BASE, sq.id)));
+    // wrong key: "detected"; refused when the site accepts only exact settings
+    const badSeb = client(BASE);
+    await badSeb('/auth/login', { email: 'seb@test.local', password: 'student-pass' });
+    await badSeb.page('/quiz?id=' + sq.id, { 'User-Agent': SEB_UA, 'X-SafeExamBrowser-ConfigKeyHash': 'f'.repeat(64) });
+    ok((await badSeb('/student/quiz/' + sq.id)).seb.level === 'detected', 'SEB with other settings: detected');
+    await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: false, buyInfo: '', sebStrict: true });
+    ok((await badSeb('/student/start', { quizId: sq.id })).code === 'SEB_REQUIRED', 'exact settings required: other SEB settings refused');
+    // the right key in the header (SEB for Windows)
+    await sebStu.page('/quiz?id=' + sq.id, { 'User-Agent': SEB_UA, 'X-SafeExamBrowser-ConfigKeyHash': goodHash });
+    info = await sebStu('/student/quiz/' + sq.id);
+    ok(info.seb.level === 'verified' && info.seb.ok, 'SEB with this site\'s settings: verified');
+    const sebStart = await sebStu('/student/start', { quizId: sq.id });
+    ok(sebStart.ok, 'quiz starts inside Safe Exam Browser');
+    ok((await db.one(`SELECT detail FROM events WHERE attempt_id = $1 AND event = 'SEB'`, [sebStart.attemptId])).detail.includes('verified'), 'SEB noted in the quiz log');
+    ok((await sebStu('/student/attempt/' + sebStart.attemptId)).attempt.inSeb, 'the quiz page knows it is inside SEB');
+    const sebLeave = await sebStu('/student/attempt/' + sebStart.attemptId + '/leave', { event: 'LEFT_WINDOW' });
+    ok(sebLeave.recorded && sebLeave.status === 'IN_PROGRESS', 'inside SEB, leaving the window is only recorded (no warning, no void) even in void mode');
+    // the JavaScript API (SEB for Mac/iPad, which may not send the header)
+    const macSeb = client(BASE);
+    await macSeb('/auth/login', { email: 'seb@test.local', password: 'student-pass' });
+    const js = await macSeb('/seb-key', { quizId: sq.id, url: pageUrl, configKey: goodHash }, { 'User-Agent': SEB_UA });
+    ok(js.level === 'verified' && (await macSeb('/student/quiz/' + sq.id)).seb.ok, "SEB's JavaScript API key: verified (Mac)");
+    ok((await macSeb('/seb-key', { quizId: sq.id, url: BASE + '/other', configKey: goodHash })).level === null, 'JavaScript key for another page is refused');
+    ok((await admin('/student/start', { quizId: sq.id })).ok, 'staff can test without Safe Exam Browser');
+    const forged = client(BASE);
+    await forged('/auth/login', { email: 'seb@test.local', password: 'student-pass' });
+    forged.jar[Object.keys(sebStu.jar).find((k) => k.startsWith('lrseb_'))] = 'verified.' + (Date.now() + 3600e3) + '.0000';
+    ok(!(await forged('/student/quiz/' + sq.id)).seb.ok, 'a made-up SEB cookie is not accepted');
+    await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: false, buyInfo: '', sebStrict: false });
 
     // ── Admins and quiz masters ──
     const nu = await admin('/master/users', { name: 'Second Admin', email: 'second@test.local', role: 'admin' });

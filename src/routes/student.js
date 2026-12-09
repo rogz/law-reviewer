@@ -5,6 +5,8 @@ const auth = require('../auth');
 const quizCore = require('../quiz');
 const worker = require('../worker');
 const credits = require('../credits');
+const seb = require('../seb');
+const { getSettings } = require('../settings');
 const { fail, str, isUuid, cleanCode } = require('../util');
 
 const router = express.Router();
@@ -89,8 +91,16 @@ router.get('/quiz/:id', async (req, res) => {
   const pool = await quizCore.pool(q);
   const used = (await db.one('SELECT count(*)::int AS n FROM attempts WHERE quiz_id = $1 AND user_id = $2', [q.id, req.user.id])).n;
   const open = await db.one(`SELECT id FROM attempts WHERE quiz_id = $1 AND user_id = $2 AND status = 'IN_PROGRESS'`, [q.id, req.user.id]);
-  res.json({ ok: true, quiz: { ...quizCore.publicQuiz(q), questionCount: quizCore.plannedCount(q, pool), used, openAttempt: open ? open.id : null }, wallet: await credits.wallet(req.user) });
+  res.json({ ok: true, quiz: { ...quizCore.publicQuiz(q), questionCount: quizCore.plannedCount(q, pool), used, openAttempt: open ? open.id : null }, wallet: await credits.wallet(req.user), seb: await sebInfo(req, q) });
 });
+
+/** Safe Exam Browser for this quiz: needed?, what this browser is, and the link that opens the quiz in SEB. Staff are exempt. */
+async function sebInfo(req, q) {
+  const s = await getSettings();
+  const level = seb.fromCookie(req, q.id);
+  return { required: !!q.require_seb && !auth.isStaff(req.user), level, ok: seb.accepted(level, s.sebStrict), strict: !!s.sebStrict,
+    inSeb: !!level || seb.isSebAgent(req.get('user-agent')), launchUrl: seb.launchUrl(req, q.id), checkUrl: seb.launchUrl(req, 'check') };
+}
 
 router.post('/start', async (req, res) => {
   const quizId = req.body && req.body.quizId;
@@ -107,6 +117,8 @@ router.post('/start', async (req, res) => {
   if (ws === 'closed') throw fail(400, 'CLOSED', 'This quiz is closed.');
   const used = (await db.one('SELECT count(*)::int AS n FROM attempts WHERE quiz_id = $1 AND user_id = $2', [q.id, req.user.id])).n;
   if (q.max_attempts > 0 && used >= q.max_attempts) throw fail(400, 'NO_TRIES', 'You have used all your tries for this quiz.');
+  const sb = await sebInfo(req, q);
+  if (sb.required && !sb.ok) throw fail(403, 'SEB_REQUIRED', 'This quiz must be taken in Safe Exam Browser. Click "Open in Safe Exam Browser" on the quiz page.');
   const pool = await quizCore.pool(q);
   const picked = quizCore.draw(q, pool);
   if (!picked.length) throw fail(400, 'EMPTY', 'This quiz has no questions ready yet. Tell your quiz master.');
@@ -120,6 +132,7 @@ router.post('/start', async (req, res) => {
       await t.query('INSERT INTO answers (attempt_id, question_id, position, points_max) VALUES ($1, $2, $3, $4)', [a.id, picked[i].id, i + 1, picked[i].points]);
     }
     await t.query(`INSERT INTO events (attempt_id, event, detail) VALUES ($1, 'START', $2)`, [a.id, str(req.get('user-agent'), 200)]);
+    if (sb.level) await t.query(`INSERT INTO events (attempt_id, event, detail) VALUES ($1, 'SEB', $2)`, [a.id, sb.level === 'verified' ? 'Safe Exam Browser: verified (settings match)' : 'Safe Exam Browser: detected (settings not verified)']);
     return a.id;
   });
   res.json({ ok: true, attemptId: id });
@@ -135,7 +148,7 @@ router.get('/attempt/:id', async (req, res) => {
     attempt: {
       id: a.id, quizId: a.quiz_id, title: a.title, courseName: a.course_name, instructions: a.instructions, status: a.status,
       deadline: a.deadline, serverNow: new Date(), focusWarnings: a.focus_warnings, allowedWarnings: a.allowed_warnings,
-      focusAction: a.focus_action, blockCopyPaste: a.block_copy_paste, endReason: a.end_reason,
+      focusAction: a.focus_action, blockCopyPaste: a.block_copy_paste, endReason: a.end_reason, inSeb: !!seb.fromCookie(req, a.quiz_id),
       questions: a.status === 'IN_PROGRESS' ? qs.map((r) => ({ position: r.position, question: r.question, topic: r.topic, points: Number(r.points_max), answer: r.body })) : [],
     },
   });
@@ -172,8 +185,11 @@ router.post('/attempt/:id/leave', async (req, res) => {
   const event = ['TAB_SWITCH', 'LEFT_WINDOW', 'AWAY_TOO_LONG'].includes(b.event) ? b.event : 'LEFT_WINDOW';
   await saveAnswers(a, b.answers);
   await db.query('UPDATE attempts SET left_count = left_count + 1, last_seen = now() WHERE id = $1', [a.id]);
-  if (a.focus_action === 'record') {
-    await db.query('INSERT INTO events (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, event, 'Recorded (allowed in this quiz)']);
+  // Inside Safe Exam Browser (its cookie for this quiz), SEB itself blocks other apps and Alt+Tab, so a focus loss there is
+  // SEB's own pop-up or a system message (in Exam Wizard a flickering SEB pop-up voided a student): recorded, never warned or voided.
+  const inSeb = !!seb.fromCookie(req, a.quiz_id);
+  if (a.focus_action === 'record' || inSeb) {
+    await db.query('INSERT INTO events (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, event, inSeb ? 'Recorded (inside Safe Exam Browser, which blocks other apps)' : 'Recorded (allowed in this quiz)']);
     return res.json({ ok: true, status: 'IN_PROGRESS', recorded: true });
   }
   if (a.focus_warnings >= a.allowed_warnings || event === 'AWAY_TOO_LONG') {
