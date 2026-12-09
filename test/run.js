@@ -315,6 +315,24 @@ function client(base) {
     ok((await admin('/master/users/' + anaId, { action: 'role', role: 'master' })).ok, 'a student is made quiz master');
     ok((await stu('/master/courses')).ok && (await stu('/master/users')).code === 'FORBIDDEN', 'quiz masters see courses but not Accounts');
 
+    // ── Profile: nickname and photo ──
+    const pr = await stu('/auth/profile', { name: 'Ana Santos', nickname: 'Ana' });
+    ok(pr.ok && pr.user.nickname === 'Ana' && pr.user.name === 'Ana Santos', 'nickname saved; the full name stays');
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
+    const up = await stu('/auth/avatar', { image: 'data:image/jpeg;base64,' + jpeg.toString('base64') });
+    ok(up.ok && /^\/api\/auth\/avatar\/[0-9a-f-]+\?v=\d+$/.test(up.avatarUrl), 'photo uploaded');
+    ok((await stu('/auth/me')).user.avatarUrl === up.avatarUrl, 'the photo address comes with the profile');
+    const img = await stu.page(up.avatarUrl);
+    ok(img.status === 200 && img.headers.get('content-type') === 'image/jpeg' && Buffer.from(await img.arrayBuffer()).equals(jpeg), 'others who are signed in can see the photo');
+    ok([401, 403].includes((await fetch(BASE + up.avatarUrl)).status), 'photos need sign-in');
+    ok((await stu('/auth/avatar', { image: 'data:image/jpeg;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64') })).code === 'IMAGE', 'a file that is not a photo is refused');
+    ok((await stu('/auth/avatar', { image: 'data:image/svg+xml;base64,PHN2Zz4=' })).code === 'IMAGE', 'SVG is refused');
+    ok((await stu('/auth/avatar', { image: 'data:image/jpeg;base64,' + Buffer.concat([jpeg, Buffer.alloc(310 * 1024)]).toString('base64') })).code === 'TOO_BIG', 'a photo over 300 KB is refused');
+    const listed = (await admin('/master/users')).users.find((u) => u.id === anaId);
+    ok(listed.nickname === 'Ana' && listed.avatarUrl === up.avatarUrl, 'Accounts shows the photo and nickname');
+    ok((await admin('/master/users/' + anaId, { action: 'removePhoto' })).ok && !(await stu('/auth/me')).user.avatarUrl, 'an admin can remove a photo');
+    ok((await stu.page(up.avatarUrl)).status === 404, 'a removed photo is gone');
+
     const exp = await fetch(BASE + '/api/master/quizzes/' + quiz.id + '/results.csv');
     ok(exp.status === 401 || exp.status === 403, 'results CSV needs sign-in');
     ok(aiCalls > 0, 'fake AI was used ' + aiCalls + ' times');

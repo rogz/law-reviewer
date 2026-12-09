@@ -61,6 +61,11 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
 - **Accounts**: students sign up (can be turned off in Site settings), optional join code on the form; roles `student`,
   `master` (quiz master), `admin` (main admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD` at start, more can be added). Admin adds accounts / resets passwords
   (temporary password, must change on sign-in), turns accounts off, changes roles (student / quiz master / admin). No email sending (no SMTP yet).
+- **Profile** (top bar → My profile): full name (used on results), **nickname** (`users.nickname`, max 40; shown in the top bar, side
+  menu and dashboard greeting) and **profile photo**. The page cuts the photo to a 256×256 JPEG; `POST /auth/avatar` accepts only JPEG/PNG/WebP
+  (checked by the file's first bytes) up to 300 KB and stores it in table `avatars` (base64) so it isn't loaded with every request.
+  `GET /api/auth/avatar/:id?v=<avatar_at>` serves it to signed-in users only, cached (the address changes with each new photo).
+  Shown in the top bar, side menu, Accounts list and the dashboard's latest results. Admins can remove someone's photo in Accounts.
 - **Credits** (`src/credits.js`): `users.credits`, `users.day_passes`, `users.pass_until`; `attempts.paid_with` (free | credit | pass);
   `credit_log` history. Charged inside the transaction that creates the attempt (`/student/start`), so a failed start costs nothing;
   resuming costs nothing; deleting a try refunds a credit. Admin: Accounts → "Credits & passes" (add/remove with a note, history).

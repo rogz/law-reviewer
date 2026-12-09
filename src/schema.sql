@@ -162,3 +162,13 @@ ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS require_seb boolean NOT NULL DEFAUL
 
 -- Approved rubrics are used in quizzes; verified = the quiz master checked it one by one (bulk approval leaves it false)
 ALTER TABLE questions ADD COLUMN IF NOT EXISTS rubric_verified boolean NOT NULL DEFAULT false;
+
+-- Profile: a nickname (what the site calls you) and a photo. The photo lives in its own table so it isn't loaded with every request;
+-- users.avatar_at changes with each new photo, so its address changes and browsers fetch it again.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS nickname text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_at timestamptz;
+CREATE TABLE IF NOT EXISTS avatars (
+  user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  mime    text NOT NULL,
+  image   text NOT NULL
+);

@@ -22,7 +22,7 @@
     const now = new Date();
     const hour = now.getHours();
     const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-    const first = String(ME.name || '').split(/\s+/)[0];
+    const first = ME.nickname || String(ME.name || '').split(/\s+/)[0];
     const toReview = c.review + c.failed;
     const summary = toReview ? `${plural(toReview, 'answer')} ${toReview === 1 ? 'is' : 'are'} waiting for you in the review queue.`
       : c.grading ? `The AI is grading ${plural(c.grading, 'answer')} right now.`
@@ -50,7 +50,7 @@
 
     const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join('');
     const recent = r.recent.length ? `<ul class="recent">${r.recent.map((a) => `<li>
-        <span class="av" aria-hidden="true">${esc(initials(a.name))}</span>
+        ${a.avatarUrl ? `<img class="av" src="${esc(a.avatarUrl)}" alt="">` : `<span class="av" aria-hidden="true">${esc(initials(a.name))}</span>`}
         <span class="who"><b>${esc(a.name)}</b><span>${esc(a.title)} · ${esc(fmtDate(a.submittedAt))}</span></span>
         <span class="score">${a.status === 'VOIDED' ? '<span class="tag bad">Voided</span>' : a.pending ? '<span class="tag">Grading…</span>'
           : a.scorePct === null ? '—' : pct(a.scorePct)}</span></li>`).join('')}</ul>`
@@ -183,8 +183,7 @@
     if (state.bankFilter) { $('#bState').value = state.bankFilter; state.bankFilter = ''; draw(); }
     $('#bTopic').onchange = draw; $('#bSearch').oninput = draw; $('#bState').onchange = draw;
     if ($('#bApproveAll')) $('#bApproveAll').onclick = async () => {
-      if (!(await confirmBox('Approve all rubrics', `<p>Approve the ${drafts.length} rubric${drafts.length === 1 ? '' : 's'} waiting to be checked? These questions can then be drawn in quizzes right away.</p>
-        <p>Each one is marked <b>Verify later</b> until you open it, read it, tick <b>Verified</b> and press <b>Save</b>. Use the <b>Verify later</b> filter to find them.</p>`, 'Approve all'))) return;
+      if (!(await confirmBox('Approve all rubrics', `Approve the ${drafts.length} rubric${drafts.length === 1 ? '' : 's'} waiting to be checked? These questions can then be drawn in quizzes right away. Each one is marked “Verify later” until you open it, tick “Verified” and press Save. Use the “Verify later” filter to find them.`, 'Approve all'))) return;
       const r = await api('/master/courses/' + state.courseId + '/rubrics/approve-all', {});
       toast(`${r.approved} rubric${r.approved === 1 ? '' : 's'} approved. Verify them when you can.`); showBank();
     };
@@ -605,10 +604,10 @@
     main().innerHTML = `<div class="panel"><div class="hd"><h2>Accounts</h2><button class="btn primary" id="uAdd">+ Add account</button></div>
       ${r.requireCredits ? '' : '<div class="note info" style="margin-bottom:10px">Credits are turned off in Site settings: every student can take quizzes for free.</div>'}
       <div class="tablewrap"><table class="list"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Credits</th><th>Tries</th><th></th></tr></thead><tbody>
-      ${r.users.map((u) => `<tr${u.disabled ? ' style="opacity:.55"' : ''}><td><b>${esc(u.name)}</b>${u.disabled ? ' <span class="tag grey">Off</span>' : ''}${u.owner ? ' <span class="tag">Main admin</span>' : ''}${u.id === r.me ? ' <span class="tag">You</span>' : ''}</td>
+      ${r.users.map((u) => `<tr${u.disabled ? ' style="opacity:.55"' : ''}><td><div class="user-cell">${App.avatarHtml(u, 30)}<div><b>${esc(u.name)}</b>${u.disabled ? ' <span class="tag grey">Off</span>' : ''}${u.owner ? ' <span class="tag">Main admin</span>' : ''}${u.id === r.me ? ' <span class="tag">You</span>' : ''}${u.nickname ? `<div class="small muted">“${esc(u.nickname)}”</div>` : ''}</div></div></td>
         <td>${esc(u.email)}</td><td>${locked(u) ? role[u.role] : roleSelect(u)}</td><td class="nowrap">${wallet(u)}</td><td class="num">${u.attempts}</td>
         <td class="nowrap">${u.role === 'student' ? `<button class="btn small" data-credits="${u.id}">Credits &amp; passes</button> ` : ''}${locked(u) ? '' : `<button class="btn small" data-act="reset" data-u="${u.id}">Reset password</button>
-          <button class="btn small${u.disabled ? '' : ' danger'}" data-act="${u.disabled ? 'enable' : 'disable'}" data-u="${u.id}">${u.disabled ? 'Turn on' : 'Turn off'}</button>`}</td></tr>`).join('')}
+          <button class="btn small${u.disabled ? '' : ' danger'}" data-act="${u.disabled ? 'enable' : 'disable'}" data-u="${u.id}">${u.disabled ? 'Turn on' : 'Turn off'}</button>`}${!locked(u) && u.avatarUrl ? ` <button class="btn small" data-act="removePhoto" data-u="${u.id}">Remove photo</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div></div>`;
     $$('[data-act]').forEach((b) => { b.onclick = async () => {
       const x = await api('/master/users/' + b.dataset.u, { action: b.dataset.act });
@@ -706,7 +705,6 @@
     const me = await App.requireRole(['master', 'admin']);
     ME = me.user;
     App.renderTopbar(me.user, me.site, [{ href: '/student', label: 'Student view' }]);
-    $('#meName').textContent = me.user.name;
     $('#meRole').textContent = me.user.role === 'admin' ? 'Admin' : 'Quiz master';
     if (me.user.role !== 'admin') $$('.admin-only').forEach((a) => a.remove());
     window.addEventListener('hashchange', route);

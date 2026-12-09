@@ -66,8 +66,37 @@ router.post('/profile', auth.requireUser, async (req, res) => {
   const b = req.body || {};
   const name = str(b.name, 120);
   if (!name) throw fail(400, 'NAME', 'Please enter your name.');
-  await db.query('UPDATE users SET name = $2, school = $3, student_no = $4 WHERE id = $1', [req.user.id, name, str(b.school, 160), str(b.studentNo, 60)]);
-  res.json({ ok: true });
+  await db.query('UPDATE users SET name = $2, school = $3, student_no = $4, nickname = $5 WHERE id = $1',
+    [req.user.id, name, str(b.school, 160), str(b.studentNo, 60), str(b.nickname, 40)]);
+  res.json({ ok: true, user: auth.publicUser(await db.one('SELECT * FROM users WHERE id = $1', [req.user.id])) });
+});
+
+// Profile photo. The page shrinks it to a small square JPEG first; here we only accept real JPEG, PNG or WebP images up to 300 KB.
+const IMAGE_TYPES = { 'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50, 0x4e, 0x47], 'image/webp': [0x52, 0x49, 0x46, 0x46] };
+router.post('/avatar', auth.requireUser, async (req, res) => {
+  const b = req.body || {};
+  if (b.remove) {
+    await db.query('DELETE FROM avatars WHERE user_id = $1', [req.user.id]);
+    await db.query('UPDATE users SET avatar_at = NULL WHERE id = $1', [req.user.id]);
+    return res.json({ ok: true, avatarUrl: '' });
+  }
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.image || ''));
+  if (!m) throw fail(400, 'IMAGE', 'Choose a photo (JPG, PNG or WebP).');
+  const bytes = Buffer.from(m[2], 'base64');
+  if (bytes.length > 300 * 1024) throw fail(400, 'TOO_BIG', 'That photo is too big. Choose a smaller one.');
+  if (!IMAGE_TYPES[m[1]].every((x, i) => bytes[i] === x)) throw fail(400, 'IMAGE', 'That file is not a photo. Choose a JPG, PNG or WebP image.');
+  await db.query(`INSERT INTO avatars (user_id, mime, image) VALUES ($1, $2, $3)
+    ON CONFLICT (user_id) DO UPDATE SET mime = EXCLUDED.mime, image = EXCLUDED.image`, [req.user.id, m[1], bytes.toString('base64')]);
+  const u = await db.one('UPDATE users SET avatar_at = now() WHERE id = $1 RETURNING id, avatar_at', [req.user.id]);
+  res.json({ ok: true, avatarUrl: auth.avatarUrl(u) });
+});
+
+// Anyone signed in can see a photo (it shows next to names). The address changes with each new photo, so it can be cached.
+router.get('/avatar/:id', auth.requireUser, async (req, res) => {
+  const ok = /^[0-9a-f-]{36}$/i.test(req.params.id);
+  const a = ok ? await db.one('SELECT mime, image FROM avatars WHERE user_id = $1', [req.params.id]) : null;
+  if (!a) throw fail(404, 'NOT_FOUND', 'No photo.');
+  res.set('Cache-Control', 'private, max-age=604800, immutable').set('X-Content-Type-Options', 'nosniff').type(a.mime).send(Buffer.from(a.image, 'base64'));
 });
 
 router.post('/password', auth.requireUser, async (req, res) => {

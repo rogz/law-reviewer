@@ -235,6 +235,8 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await mp.locator('#bApproveAll').waitFor();
     ok((await q9().textContent()).includes('Check rubric'), 'the new rubric waits to be checked');
     await mp.click('#bApproveAll');
+    const confirmText = await mp.textContent('.dialog .bd');
+    ok(!/[<>]/.test(confirmText) && confirmText.includes('Verify later'), 'the Approve all box reads as plain words (no code)');
     await mp.click('.dialog .ft button:has-text("Approve all")');
     await mp.waitForFunction(() => /Verify later/i.test([...document.querySelectorAll('#bRows tr')].find((r) => r.textContent.includes('Dropped question?')).textContent));
     ok(!(await mp.locator('#bApproveAll').count()), 'Approve all: rubrics approved and marked "Verify later"');
@@ -254,6 +256,26 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await mp.waitForFunction(() => /Verified/.test([...document.querySelectorAll('#bRows tr')].find((r) => r.textContent.includes('Dropped question?')).textContent));
     ok(true, 'saved with Verified ticked: the question shows Verified');
     await mp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/bank.png' : '/dev/null' }).catch(() => {});
+
+    // ── Profile: nickname and photo ──
+    await mp.click('#profileBtn');
+    await mp.fill('#pfNick', 'Teacher Rog');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    await mp.setInputFiles('#pfFile', { name: 'me.png', mimeType: 'image/png', buffer: png });
+    await mp.locator('#pfAv img').waitFor();
+    ok(await mp.locator('#profileBtn img.avatar-img').count() === 1 && await mp.locator('#meAvatar img').count() === 1, 'a chosen photo shows in the top bar and side menu right away');
+    await mp.click('.dialog .ft button:has-text("Save profile")');
+    await mp.waitForFunction(() => document.querySelector('#profileBtn').textContent.includes('Teacher Rog'));
+    ok((await mp.textContent('#meName')) === 'Teacher Rog', 'the nickname shows in the top bar and side menu');
+    await mp.goto('/master#home');
+    await mp.locator('.dash-hero h1').waitFor();
+    ok((await mp.textContent('.dash-hero h1')).includes('Teacher Rog'), 'the dashboard greets you by nickname');
+    ok(await mp.locator('#profileBtn img.avatar-img').evaluate((i) => i.complete && i.naturalWidth === 256), 'the photo is saved as a small square and loads after a reload');
+    await mp.click('#profileBtn');
+    await mp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/profile.png' : '/dev/null' }).catch(() => {});
+    await mp.click('#pfDrop');
+    await mp.waitForFunction(() => !document.querySelector('#profileBtn img'));
+    ok(true, 'removing the photo goes back to the first letter');
     await mp.close();
 
     ok(errors.length === 0, 'no script errors on the pages' + (errors.length ? ': ' + errors.join(' | ') : ''));

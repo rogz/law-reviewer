@@ -83,10 +83,16 @@ const isStaff = (u) => !!u && (u.role === 'admin' || u.role === 'master');
 
 function publicUser(u) {
   if (!u) return null;
-  return { id: u.id, email: u.email, name: u.name, role: u.role, studentNo: u.student_no || '', school: u.school || '', mustChangePassword: !!u.must_change_password };
+  return { id: u.id, email: u.email, name: u.name, nickname: u.nickname || '', avatarUrl: avatarUrl(u), role: u.role, studentNo: u.student_no || '', school: u.school || '',
+    mustChangePassword: !!u.must_change_password };
+}
+
+/** The address of a user's photo ('' when they have none). Needs u.id and u.avatar_at. */
+function avatarUrl(u) {
+  return u && u.avatar_at ? '/api/auth/avatar/' + u.id + '?v=' + new Date(u.avatar_at).getTime() : '';
 }
 
 module.exports = {
   COOKIE, hashPassword, checkPassword, passwordProblem, startSession, endSession, loadUser,
-  requireUser, requireRole, sameSiteOnly, tooManyTries, noteFailedTry, clearTries, isStaff, publicUser,
+  requireUser, requireRole, sameSiteOnly, tooManyTries, noteFailedTry, clearTries, isStaff, publicUser, avatarUrl,
 };

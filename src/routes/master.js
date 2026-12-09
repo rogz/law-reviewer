@@ -57,11 +57,11 @@ router.get('/overview', async (req, res) => {
       (SELECT count(*)::int FROM attempts a WHERE a.status = 'SUBMITTED' AND (a.submitted_at AT TIME ZONE $1)::date = d) AS n
     FROM generate_series((now() AT TIME ZONE $1)::date - 13, (now() AT TIME ZONE $1)::date, interval '1 day') AS g(d0), LATERAL (SELECT g.d0::date AS d) x
     ORDER BY d`, [tz]);
-  const recent = await db.many(`SELECT a.id, a.status, a.score_pct, a.pending, a.submitted_at, u.name, q.title
+  const recent = await db.many(`SELECT a.id, a.status, a.score_pct, a.pending, a.submitted_at, u.id AS user_id, u.name, u.nickname, u.avatar_at, q.title
     FROM attempts a JOIN users u ON u.id = a.user_id JOIN quizzes q ON q.id = a.quiz_id
     WHERE a.status <> 'IN_PROGRESS' ORDER BY a.submitted_at DESC NULLS LAST LIMIT 6`);
   res.json({ ok: true, counts: n, role: req.user.role, days,
-    recent: recent.map((r) => ({ id: r.id, status: r.status, name: r.name, title: r.title, submittedAt: r.submitted_at, pending: r.pending,
+    recent: recent.map((r) => ({ id: r.id, status: r.status, name: r.name, nickname: r.nickname, avatarUrl: auth.avatarUrl({ id: r.user_id, avatar_at: r.avatar_at }), title: r.title, submittedAt: r.submitted_at, pending: r.pending,
       scorePct: r.score_pct === null ? null : Number(r.score_pct) })) });
 });
 
@@ -478,11 +478,12 @@ router.post('/ai/retry-failed', async (req, res) => {
 // ───────── Users (admin) ─────────
 
 router.get('/users', adminOnly, async (req, res) => {
-  const rows = await db.many(`SELECT u.id, u.name, u.email, u.role, u.student_no, u.school, u.disabled, u.created_at,
+  const rows = await db.many(`SELECT u.id, u.name, u.nickname, u.avatar_at, u.email, u.role, u.student_no, u.school, u.disabled, u.created_at,
       u.credits, u.day_passes AS "dayPasses", CASE WHEN u.pass_until > now() THEN u.pass_until END AS "passUntil",
       (SELECT count(*)::int FROM attempts a WHERE a.user_id = u.id) AS attempts FROM users u ORDER BY u.role, u.name`);
   const s = await getSettings();
-  res.json({ ok: true, users: rows.map((u) => ({ ...u, owner: u.email === mainAdminEmail() })), me: req.user.id, requireCredits: s.requireCredits });
+  res.json({ ok: true, users: rows.map(({ avatar_at, ...u }) => ({ ...u, avatarUrl: auth.avatarUrl({ id: u.id, avatar_at }), owner: u.email === mainAdminEmail() })),
+    me: req.user.id, requireCredits: s.requireCredits });
 });
 
 router.post('/users', adminOnly, async (req, res) => {
@@ -502,6 +503,11 @@ router.post('/users/:id', adminOnly, async (req, res) => {
   const b = req.body || {};
   if (u.id === req.user.id) throw fail(400, 'SELF', 'You cannot change your own account here.');
   if (u.email === mainAdminEmail()) throw fail(400, 'OWNER', 'The main admin account (the one from the server set-up) cannot be changed here.');
+  if (b.action === 'removePhoto') { // e.g. an unsuitable photo
+    await db.query('DELETE FROM avatars WHERE user_id = $1', [u.id]);
+    await db.query('UPDATE users SET avatar_at = NULL WHERE id = $1', [u.id]);
+    return res.json({ ok: true });
+  }
   if (b.action === 'reset') {
     const temp = randomCode(8);
     await db.query('UPDATE users SET password_hash = $2, must_change_password = true WHERE id = $1', [u.id, await auth.hashPassword(temp)]);

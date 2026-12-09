@@ -87,7 +87,6 @@
   (async () => {
     const me = await App.requireRole(['student', 'master', 'admin']);
     App.renderTopbar(me.user, me.site, me.user.role === 'student' ? [] : [{ href: '/master', label: 'Quiz master' }]);
-    $('#meName').textContent = me.user.name;
     window.addEventListener('hashchange', showTab);
     const join0 = new URLSearchParams(location.search).get('join');
     await load();

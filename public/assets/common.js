@@ -83,6 +83,41 @@
 
   const homeFor = (u) => (u.role === 'student' ? '/student' : '/master');
 
+  /** The name the site calls someone: their nickname, else their full name. */
+  const displayName = (u) => (u && (u.nickname || u.name)) || '';
+  /** A round photo, or the first letter of their name when they have none. */
+  function avatarHtml(u, size) {
+    const s = size || 30;
+    if (u && u.avatarUrl) return `<img class="avatar-img" src="${esc(u.avatarUrl)}" alt="" width="${s}" height="${s}" style="width:${s}px;height:${s}px">`;
+    return `<span class="avatar-img initial" style="width:${s}px;height:${s}px;font-size:${Math.round(s * 0.45)}px" aria-hidden="true">${esc(String(displayName(u) || '?').charAt(0).toUpperCase())}</span>`;
+  }
+  /** Shows the signed-in user's name and photo everywhere on the page (top bar, side menu). */
+  function paintMe(me) {
+    const roleText = me.role !== 'student' ? ' — ' + (me.role === 'admin' ? 'Admin' : 'Quiz master') : '';
+    const pb = $('#profileBtn');
+    if (pb) pb.innerHTML = `${avatarHtml(me, 30)}<span class="me-text">${esc(displayName(me))}${roleText}</span>`;
+    const side = $('#meAvatar');
+    if (side) side.innerHTML = avatarHtml(me, 44);
+    const n = $('#meName');
+    if (n) n.textContent = displayName(me);
+  }
+
+  /** Shrinks a chosen photo to a 256 × 256 JPEG (cut to a square from the middle). */
+  async function squarePhoto(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = url; });
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+      const g = cv.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 256);
+      g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 256, 256);
+      return cv.toDataURL('image/jpeg', 0.85);
+    } catch (e) {
+      throw new Error('That photo could not be opened. Choose a JPG or PNG picture.');
+    } finally { URL.revokeObjectURL(url); }
+  }
+
   /** Top bar with the site name and the signed-in user. */
   function renderTopbar(me, site, links) {
     const bar = document.createElement('header');
@@ -90,10 +125,11 @@
     const words = String(site.name || '').trim().split(/\s+/);
     const name = words.length > 1 ? esc(words.slice(0, -1).join(' ')) + ' <span class="accent">' + esc(words[words.length - 1]) + '</span>' : esc(site.name);
     bar.innerHTML = `<a class="brand" href="${me ? homeFor(me) : '/'}"><img class="logo" src="/assets/logo.svg" alt="" width="30" height="30"><span class="name">${name}</span></a>
-      <div class="who">${me ? `<button type="button" class="me-btn" id="profileBtn" title="My profile"><span class="avatar-img initial" style="width:30px;height:30px;font-size:14px" aria-hidden="true">${esc(String(me.name || '?').charAt(0).toUpperCase())}</span><span class="me-text">${esc(me.name)}${me.role !== 'student' ? ' — ' + (me.role === 'admin' ? 'Admin' : 'Quiz master') : ''}</span></button>` : ''}</div>
+      <div class="who">${me ? '<button type="button" class="me-btn" id="profileBtn" title="My profile"></button>' : ''}</div>
       <nav>${(links || []).map((l) => `<a href="${esc(l.href)}"${l.on ? ' class="on"' : ''}>${esc(l.label)}</a>`).join('')}
       ${me ? '<button type="button" class="menu-btn" id="signOut">Sign out</button>' : ''}</nav>`;
     document.body.prepend(bar);
+    if (me) paintMe(me);
     const so = $('#signOut', bar);
     if (so) so.onclick = async () => { await api('/auth/logout', {}); location.href = '/'; };
     const pb = $('#profileBtn', bar);
@@ -103,7 +139,14 @@
 
   function openProfile(me) {
     dialog('My profile', `
-      <div class="field"><label for="pfName">Full name</label><input type="text" id="pfName" value="${esc(me.name)}"></div>
+      <div class="pf-photo"><span id="pfAv">${avatarHtml(me, 72)}</span>
+        <div><div class="row"><button type="button" class="btn small" id="pfPick">${me.avatarUrl ? 'Change photo' : 'Add a photo'}</button>
+          <button type="button" class="btn small" id="pfDrop"${me.avatarUrl ? '' : ' hidden'}>Remove photo</button></div>
+          <div class="hint">Shown next to your name. A photo of your face works best.</div></div>
+        <input type="file" id="pfFile" accept="image/*" hidden></div>
+      <div class="field"><label for="pfName">Full name</label><input type="text" id="pfName" value="${esc(me.name)}"><div class="hint">Used on your results.</div></div>
+      <div class="field"><label for="pfNick">Nickname (optional)</label><input type="text" id="pfNick" maxlength="40" value="${esc(me.nickname)}" placeholder="What should we call you?">
+        <div class="hint">Shown at the top of the page and in greetings.</div></div>
       ${me.role === 'student' ? `<div class="field"><label for="pfNo">Student number (optional)</label><input type="text" id="pfNo" value="${esc(me.studentNo)}"></div>` : ''}
       <div class="field"><label for="pfSchool">School / law school (optional)</label><input type="text" id="pfSchool" value="${esc(me.school)}"></div>
       <p class="small muted" style="margin:0">Signed in as ${esc(me.email)}</p>
@@ -112,10 +155,29 @@
         <div class="field"><label for="pfNew">New password</label><input type="password" id="pfNew" autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
         <button type="button" class="btn small" id="pfPw">Change password</button></details>`, {
       buttons: [{ label: 'Close' }, { label: 'Save profile', primary: true, onClick: async (ov) => {
-        await api('/auth/profile', { name: $('#pfName', ov).value, studentNo: $('#pfNo', ov) ? $('#pfNo', ov).value : '', school: $('#pfSchool', ov).value });
-        me.name = $('#pfName', ov).value; toast('Profile saved');
+        const r = await api('/auth/profile', { name: $('#pfName', ov).value, nickname: $('#pfNick', ov).value, studentNo: $('#pfNo', ov) ? $('#pfNo', ov).value : '', school: $('#pfSchool', ov).value });
+        Object.assign(me, r.user); paintMe(me); toast('Profile saved');
       } }],
     });
+    const showPhoto = (url) => {
+      me.avatarUrl = url; paintMe(me);
+      $('#pfAv').innerHTML = avatarHtml(me, 72);
+      $('#pfPick').textContent = url ? 'Change photo' : 'Add a photo';
+      $('#pfDrop').hidden = !url;
+    };
+    $('#pfPick').onclick = () => $('#pfFile').click();
+    $('#pfFile').onchange = async () => {
+      const f = $('#pfFile').files[0];
+      $('#pfFile').value = '';
+      if (!f) return;
+      const b = $('#pfPick'); b.disabled = true; b.textContent = 'Uploading…';
+      try { const r = await api('/auth/avatar', { image: await squarePhoto(f) }); showPhoto(r.avatarUrl); toast('Photo saved'); }
+      catch (err) { toast(err.message, true); showPhoto(me.avatarUrl); }
+      finally { b.disabled = false; }
+    };
+    $('#pfDrop').onclick = async () => {
+      try { await api('/auth/avatar', { remove: true }); showPhoto(''); toast('Photo removed'); } catch (err) { toast(err.message, true); }
+    };
     $('#pfPw').onclick = async () => {
       try { await api('/auth/password', { current: $('#pfOld').value, password: $('#pfNew').value }); $('#pfOld').value = ''; $('#pfNew').value = ''; toast('Password changed'); }
       catch (err) { toast(err.message, true); }
@@ -165,5 +227,5 @@
     </div>`;
   }
 
-  window.App = { $, $$, esc, api, toast, dialog, confirmBox, fmtDate, toLocalInput, fromLocalInput, copyText, renderTopbar, requireRole, homeFor, pct, pts, meterClass, gradingHtml };
+  window.App = { $, $$, esc, api, toast, dialog, confirmBox, fmtDate, toLocalInput, fromLocalInput, copyText, renderTopbar, requireRole, homeFor, displayName, avatarHtml, paintMe, pct, pts, meterClass, gradingHtml };
 })();
