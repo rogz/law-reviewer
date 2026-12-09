@@ -4,6 +4,9 @@ Bar-style essay reviewer for law students (review.abnjworks.com). Quiz masters u
 quizzes draw N questions per student; free AI models grade each essay against an approved rubric. Sister app of Exam Wizard
 (rogz/online-exam-platform), same stack and look (maroon, editorial style), separate repo, service, database and deploy.
 
+**Read [`docs/overview.md`](docs/overview.md) first**: the owner's decisions, how grading works, all features, hosting and
+current status (what is done and what is not). When a feature is added or a decision is made, update that file in the same commit.
+
 - Node 22, Express 5, `pg`; PGlite when `DATABASE_URL` is empty. With PGlite never call `db.query` inside `db.tx(...)`.
 - Grading: `src/grading.js` (the AI only judges key points; points come from rubric weights), `src/ai.js` (providers, fallback),
   `src/worker.js` (queue, retries). `AI_FAKE=1` = keyword matcher for local runs.

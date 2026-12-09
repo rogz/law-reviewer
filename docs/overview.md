@@ -1,0 +1,97 @@
+# Law Reviewer: overview, decisions and status
+
+Read this first. It holds everything decided so far, so work can continue in any session.
+When a feature is added or a decision is made, update this file in the same commit.
+
+## What it is
+A bar-style **essay reviewer for law students** (Philippines), at **https://review.abnjworks.com**.
+- The quiz master (site owner, a teacher, not a developer) uploads a **question bank** per course, each essay question with its
+  **guided answer**. Sample courses: Private International Law, Commercial Law 2, Election Law.
+- A **quiz** draws a set of questions at random for each student (5, 10, 20… or a number per topic).
+- Students write essays on a timed quiz page with **alt-tab / tab-switch warnings**.
+- **Free AI models** grade each answer against the guided answer; students get points per question, an overall **percentage**,
+  an **ALAC** breakdown (Answer, Legal basis, Application, Conclusion), key points made/missed, feedback, and the guided answer.
+
+## Decisions made by the owner (don't re-ask)
+| Topic | Decision |
+|---|---|
+| App | **Separate app and repo** from Exam Wizard (`rogz/online-exam-platform`, quiz.abnjworks.com). Copied its stack, code style and deploy scripts. `rogz/WebApp-for-Online-Exam` is the old, retired Google Sheets version: ignore it. |
+| Look | First "like Exam Wizard's UI, in **maroon**", then "similar to **MIT's site** (web.mit.edu)": maroon top bar (#750014), bright red accent (#e3122c) incl. a red square button at the right of the bar, white page, light grey band, bold Helvetica-style type, black links with red underline, red "_" bullets, flat square panels. Dashboards keep Exam Wizard's layout (side menu + panels). Never use MIT's name, logo or content. |
+| Leaving the page | Exam Wizard-style **alt-tab warnings** (configurable per quiz). |
+| Questions | Bank uploaded per course (CSV), each with a guided answer; quiz draws 5/10/20… per student. |
+| Scoring | Points set per question; overall score is a **percentage**. |
+| AI | **Free models only**: Gemini, NVIDIA (build.nvidia.com), Groq, OpenRouter free models; fallback chain. Owner is fine with essays being sent to these providers. OpenCode was ruled out (it's a coding tool, not an API). |
+| Size | Fewer than 100 students. |
+| Domain | review.abnjworks.com already points to the server (13.229.161.163, same as quiz.abnjworks.com). |
+
+## How grading works
+1. **Rubric (once per question)**, `src/grading.js` `makeRubric`: the AI turns the guided answer into 3–8 key points, each tagged
+   `answer | basis | application | conclusion` with a weight (total 100), plus correct conclusion, accepted alternatives, notes.
+   The quiz master edits and **approves** it; only approved questions are drawn. "Try on a sample answer" grades without saving.
+2. **Grading (once per answer)**, `gradeAnswer`: the AI only returns per key point `full | partial | none` with a quote and comment,
+   ALAC comments, strengths, improvements, feedback, `alternative_answer`, `confidence`. **Points are computed in code**:
+   `points × Σ(weight × credit) ÷ Σweight`, credit full 1 / partial 0.5 / none 0. ALAC % per part from the same weights.
+   Answers under 3 words get 0 without calling the AI. Student text is wrapped in `<student_answer>` and the prompt says to ignore instructions in it.
+3. **Quiz score** = Σ earned ÷ Σ max × 100 (`worker.recalcAttempt`).
+4. **Needs review** when the AI flags an alternative answer or confidence < 0.6; students can also flag ("ask for a grade check").
+   The review queue also lists answers no AI could grade. Quiz master can override points + comment, accept, or regrade.
+
+## AI providers (`src/ai.js`)
+OpenAI-style chat-completions endpoints, keys only in env (`GEMINI_API_KEY`, `NVIDIA_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`).
+Defaults: Gemini `gemini-2.5-flash` (may have been renamed by Google: check; editable in Quiz master → AI grading),
+NVIDIA `meta/llama-3.3-70b-instruct`, Groq `llama-3.3-70b-versatile`, OpenRouter `meta-llama/llama-3.3-70b-instruct:free`.
+Order and model names are settings (DB, admin page); each has a Test button. Temperature 0, JSON replies (fences tolerated).
+A 429 rests that provider (Retry-After, max 10 min). Worker (`src/worker.js`): grades `aiConcurrency` answers at a time (default 2),
+retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hands in quizzes past their deadline (+60 s).
+`AI_FAKE=1` loads `src/fake-ai.js` (keyword matcher) for local use without keys; tests use `ai.setMock`.
+
+## Features
+- **Accounts**: students sign up (can be turned off in Site settings), optional join code on the form; roles `student`,
+  `master` (quiz master), `admin` (from `ADMIN_EMAIL`/`ADMIN_PASSWORD` at start). Admin adds accounts / resets passwords
+  (temporary password, must change on sign-in), turns accounts off, makes quiz masters. No email sending (no SMTP yet).
+- **Courses**: join code (6 letters, no look-alikes), join link `/?join=CODE`, students list, archive, new code.
+- **Question bank**: CSV `QuestionID,Topic,Question,GuidedAnswer,Points` (loose header names; preview before saving; same ID updates);
+  CSV download; editor with rubric editor; changing question/guided answer turns an approved rubric back to draft;
+  delete = archive if already used. "Make rubrics with AI" for all questions without one (progress bar).
+- **Quizzes**: course, title, instructions, questions per student or per-topic counts, topic filter, time limit, opens/closes,
+  tries per student (each try draws new questions), warnings allowed (0–10) and after them: hand in / void / record only,
+  copy-paste off, show guided answer, release scores immediately or manually, published, archive, delete (only if no attempts).
+- **Quiz page** (`public/quiz.html`, `assets/quiz.js`): rules screen with "I agree"; one question at a time with number buttons,
+  word count, autosave every 10 s and on leaving; timer from server time, auto hand-in at 0; reload resumes the same attempt
+  (not counted as leaving). Leaving = `visibilitychange` hidden (TAB_SWITCH) or window without focus > 1.5 s (LEFT_WINDOW);
+  one warning per time away, warning dialog, warnings pill; server counts (`/attempt/:id/leave`); away > 60 s = AWAY_TOO_LONG ends it.
+- **Results**: student result page (auto-refresh while grading; flag button; print); quiz master Results per quiz (stats, attempts,
+  open attempt: answers, AI grading, override, regrade, log of events, hand in, delete attempt to allow a retake), CSV export.
+- **Pages**: `/` home (editorial MIT-style, public course list), `/student`, `/quiz?id=`, `/result?id=`, `/master` (#home, #courses,
+  #bank, #quizzes, #results, #review, #ai, #users, #settings).
+
+## Code
+- Node 22, Express 5, `pg`; PGlite (optional dependency) when `DATABASE_URL` is empty (`./data`). With PGlite never call
+  `db.query` inside `db.tx(...)`: use the transaction's `t.query`. Schema in `src/schema.sql`, run at every start (IF NOT EXISTS).
+- `server.js` (pages, API, `.env` loader, `/healthz`, `/deploy-check`), `src/routes/{auth,student,master}.js`, `src/quiz.js`
+  (drawing, quiz settings), `src/grading.js`, `src/ai.js`, `src/worker.js`, `src/settings.js` (cached in memory).
+- Front end: plain HTML/CSS/JS, no build step. `assets/theme.css` = Exam Wizard's theme recolored + editorial overrides at the end;
+  `assets/common.js` = `App` helpers (api with `X-Requested-With: fetch`, dialog, toast, topbar, `gradingHtml`).
+- POSTs need the `X-Requested-With: fetch` header (blocks cross-site posts). Session cookie `lr_sid`.
+- Tests: `npm test` (`test/run.js`): server side with in-memory DB and fake AI, 62 checks, must print `ALL PASSED`.
+  No browser (Playwright) tests yet.
+
+## Hosting and deploy
+- Same AWS Ubuntu server (Singapore, ~1 GB RAM + swap, nginx) as Exam Wizard and abnjworks.com. Runs as systemd service
+  `law-reviewer` from `~/law-reviewer/app`, own Node in `~/law-reviewer/node`, settings in `~/law-reviewer/.env`, local port 3200+,
+  memory capped (MemoryMax 320M). Own Neon PostgreSQL database (not Exam Wizard's).
+- `.github/workflows/deploy.yml`: push to `main` → tests → copy to server over SSH → `deploy/remote-deploy.sh` (waits while a quiz
+  is running, restarts, rolls back if it doesn't start). Needs repo secrets `SSH_HOST`, `SSH_USER`, `SSH_KEY` (same values as Exam Wizard).
+- One-time: `bash ~/law-reviewer/app/deploy/setup-shared.sh` (asks admin email/password, Neon URL, AI keys; service; nginx file for
+  `deploy/site-domain`; certbot HTTPS).
+- Secrets never go in the repo or chat.
+
+## Status (2026-12-10)
+- Built and tested locally (all tests pass; clicked through sign-up → join → quiz → alt-tab warning → hand in → result, and the
+  quiz master pages, in a browser with the fake AI). First commit made on the owner's PC.
+- **Not yet done**: push to GitHub (the owner's PC had no git sign-in); repo secrets; Neon database; AI keys; running
+  `setup-shared.sh`; testing with a real AI key (check the Gemini model name); real course content.
+
+## Ideas not built yet
+- Browser tests (Playwright) for the quiz page and warnings; sign in with the same account as Exam Wizard; email for password reset;
+  essay grading inside Exam Wizard using this grading engine; per-course statistics (weak topics); timed bar-exam mock with many subjects.
