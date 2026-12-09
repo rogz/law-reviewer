@@ -14,26 +14,87 @@
   // ───────── Overview ─────────
 
   async function showHome() {
-    const c = (await api('/master/overview')).counts;
-    main().innerHTML = `<div class="panel"><div class="hd"><h2>Overview</h2></div><div class="bd">
-      <div class="statgrid">
-        <div class="stat"><b>${c.courses}</b><span>Courses</span></div>
-        <div class="stat"><b>${c.questions}</b><span>Questions</span></div>
-        <div class="stat"><b>${c.quizzes}</b><span>Published quizzes</span></div>
-        <div class="stat"><b>${c.students}</b><span>Students</span></div>
-        <div class="stat"><b>${c.grading}</b><span>Being graded</span></div>
-        <div class="stat"><b>${c.review + c.failed}</b><span>To review</span></div>
+    const r = await api('/master/overview');
+    const c = r.counts;
+    const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+    const now = new Date();
+    const hour = now.getHours();
+    const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+    const first = String(ME.name || '').split(/\s+/)[0];
+    const toReview = c.review + c.failed;
+    const summary = toReview ? `${plural(toReview, 'answer')} ${toReview === 1 ? 'is' : 'are'} waiting for you in the review queue.`
+      : c.grading ? `The AI is grading ${plural(c.grading, 'answer')} right now.`
+      : c.takingNow ? `${plural(c.takingNow, 'student is', 'students are')} taking a quiz right now.`
+      : c.handedInWeek ? `${plural(c.handedInWeek, 'quiz', 'quizzes')} handed in this week. You're all caught up.`
+      : 'You\'re all caught up.';
+
+    const kpi = (ico, value, label, sub, href, alert) => `<a class="kpi${alert ? ' alert' : ''}" href="${href}">
+      <span class="chip" data-ico="${ico}" aria-hidden="true"></span><span class="v">${value}</span><span class="l">${label}</span>
+      <span class="sub">${sub}</span></a>`;
+
+    // Quizzes handed in per day, last 14 days
+    const days = r.days || [];
+    const max = Math.max(0, ...days.map((d) => d.n));
+    const fmtDay = (s) => new Date(s + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const wk = (s) => new Date(s + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short' });
+    const chart = !max ? `<div class="chart-empty">No quizzes handed in during the last 14 days.<br>When students take quizzes, each day shows here.</div>`
+      : `<div class="cols-chart" role="list" aria-label="Quizzes handed in per day, last 14 days">${days.map((d, i) => {
+        const h = d.n ? Math.max(4, Math.round((d.n / max) * 118)) : 0;
+        const label = `${wk(d.day)} ${fmtDay(d.day)}: ${plural(d.n, 'quiz', 'quizzes')}`;
+        return `<div class="col${i === days.length - 1 ? ' today' : ''}" role="listitem" tabindex="0" aria-label="${esc(label)}">
+          ${d.n === max ? `<span class="val" style="bottom:${h}px">${d.n}</span>` : ''}<i style="height:${h}px"></i><span class="tip">${esc(label)}</span></div>`;
+      }).join('')}</div>
+      <div class="cols-axis" aria-hidden="true">${days.map((d, i) => `<span>${i === 0 || i === 6 || i === 13 ? (i === 13 ? 'Today' : fmtDay(d.day)) : ''}</span>`).join('')}</div>`;
+
+    const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join('');
+    const recent = r.recent.length ? `<ul class="recent">${r.recent.map((a) => `<li>
+        <span class="av" aria-hidden="true">${esc(initials(a.name))}</span>
+        <span class="who"><b>${esc(a.name)}</b><span>${esc(a.title)} · ${esc(fmtDate(a.submittedAt))}</span></span>
+        <span class="score">${a.status === 'VOIDED' ? '<span class="tag bad">Voided</span>' : a.pending ? '<span class="tag">Grading…</span>'
+          : a.scorePct === null ? '—' : pct(a.scorePct)}</span></li>`).join('')}</ul>`
+      : '<div class="small muted">No quizzes handed in yet. Students\' latest results will show here.</div>';
+
+    const steps = [
+      [c.courses > 0, 'Make a course', 'Students join it with its code.', '#courses'],
+      [c.questions > 0, 'Upload questions', 'With their guided answers (CSV, or one at a time).', '#bank'],
+      [c.approved > 0, 'Approve the rubrics', 'The AI drafts them; you check and approve.', '#bank'],
+      [c.quizzes > 0, 'Publish a quiz', 'Questions per student, time limit, warnings.', '#quizzes'],
+      [c.enrolled > 0, 'Students join', 'Share the join link from Courses.', '#courses'],
+    ];
+    const doneN = steps.filter((s) => s[0]).length;
+    const gettingStarted = doneN === steps.length ? '' : `<div class="box"><div class="hd"><h3>Getting started</h3><span class="small muted">${doneN} of ${steps.length} done</span></div>
+      <div class="bd"><div class="gs-progress"><i style="width:${Math.round((doneN / steps.length) * 100)}%"></i></div>
+      <ol class="steps">${steps.map(([done, t, d, href]) => `<li class="${done ? 'done' : ''}"><div><a class="t" href="${href}">${t}</a><div class="d">${d}</div></div></li>`).join('')}</ol></div></div>`;
+
+    const attn = [];
+    if (c.review) attn.push(`<li><span class="tag warn">Review</span><span>${plural(c.review, 'answer')} flagged by a student or the AI. <a href="#review">Open the review queue</a></span></li>`);
+    if (c.failed) attn.push(`<li><span class="tag bad">AI</span><span>${plural(c.failed, 'answer')} could not be graded by the AI. <a href="#review">Grade or retry</a></span></li>`);
+    if (c.unapproved) attn.push(`<li><span class="tag">Rubrics</span><span>${plural(c.unapproved, 'question')} without an approved rubric (not drawn in quizzes). <a href="#bank">Open the question bank</a></span></li>`);
+    if (c.quizzesAll > c.quizzes) attn.push(`<li><span class="tag">Draft</span><span>${plural(c.quizzesAll - c.quizzes, 'quiz', 'quizzes')} not published yet. <a href="#quizzes">Open quizzes</a></span></li>`);
+    const attention = `<div class="box"><div class="hd"><h3>Needs your attention</h3></div><div class="bd">
+      ${attn.length ? `<ul class="attn">${attn.join('')}</ul>` : '<div class="allgood">✓ Nothing waiting. Nice work.</div>'}</div></div>`;
+
+    main().innerHTML = `<div class="dash">
+      <section class="dash-hero">
+        <div><div class="date">${esc(now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div>
+          <h1>${hello}${first ? ', ' + esc(first) : ''}</h1><p>${esc(summary)}</p></div>
+        <div class="actions"><a class="btn" href="#quizzes">+ New quiz</a><a class="btn ghost" href="#bank">Upload questions</a><a class="btn ghost" href="#courses">Courses</a></div>
+      </section>
+      <div class="kpis">
+        ${kpi('courses', c.courses, c.courses === 1 ? 'Course' : 'Courses', `<b>${c.enrolled}</b> student${c.enrolled === 1 ? '' : 's'} joined`, '#courses')}
+        ${kpi('bank', c.questions, c.questions === 1 ? 'Question' : 'Questions', c.questions ? `<b>${c.approved}</b> ready for quizzes` : 'Upload your first ones', '#bank')}
+        ${kpi('quizzes', c.quizzes, 'Published quizzes', c.takingNow ? `<b>${c.takingNow}</b> being taken now` : `${c.quizzesAll - c.quizzes} draft${c.quizzesAll - c.quizzes === 1 ? '' : 's'}`, '#quizzes')}
+        ${kpi('users', c.students, c.students === 1 ? 'Student' : 'Students', `<b>${c.handedInWeek}</b> quiz${c.handedInWeek === 1 ? '' : 'zes'} this week`, ME.role === 'admin' ? '#users' : '#results')}
+        ${kpi('results', c.avgScore === null ? '—' : pct(c.avgScore), 'Average score', 'Last 30 days', '#results')}
+        ${kpi('review', toReview, 'To review', c.grading ? `<b>${c.grading}</b> being graded by the AI` : 'Flagged or not graded', '#review', toReview > 0)}
       </div>
-      ${c.unapproved ? `<div class="note warn" style="margin-top:14px">${c.unapproved} question${c.unapproved === 1 ? ' has' : 's have'} no approved rubric yet, so ${c.unapproved === 1 ? 'it is' : 'they are'} not drawn in quizzes. <a href="#bank">Open the question bank</a>.</div>` : ''}
-      ${c.failed ? `<div class="note bad" style="margin-top:10px">${c.failed} answer${c.failed === 1 ? '' : 's'} could not be graded by the AI. <a href="#review">Open the review queue</a>.</div>` : ''}
-      <h3 style="margin-top:18px">How it works</h3>
-      <ol style="margin:0;padding-left:20px;line-height:1.8">
-        <li><a href="#courses">Make a course</a> and give students its join code.</li>
-        <li><a href="#bank">Upload questions</a> with their guided answers (CSV, or one at a time).</li>
-        <li>Let the AI draft each question's <b>rubric</b> from the guided answer, check it, and approve it.</li>
-        <li><a href="#quizzes">Make a quiz</a>: how many questions each student draws (5, 10, 20…), time limit, alt-tab warnings.</li>
-        <li>Students take it; the AI grades each essay; you check flagged ones in the <a href="#review">review queue</a>.</li>
-      </ol></div></div>`;
+      <div class="dash-cols">
+        <div class="dash" style="gap:18px">
+          <div class="box"><div class="hd"><h3>Quizzes handed in</h3><span class="small muted">Last 14 days</span></div><div class="bd">${chart}</div></div>
+          <div class="box"><div class="hd"><h3>Latest results</h3><span class="small"><a href="#results">All results</a></span></div><div class="bd">${recent}</div></div>
+        </div>
+        <div class="dash" style="gap:18px">${gettingStarted}${attention}</div>
+      </div></div>`;
   }
 
   // ───────── Courses ─────────

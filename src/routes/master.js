@@ -42,8 +42,26 @@ router.get('/overview', async (req, res) => {
       (SELECT count(*)::int FROM users WHERE role = 'student') AS students,
       (SELECT count(*)::int FROM answers WHERE grade_status IN ('pending', 'grading')) AS grading,
       (SELECT count(*)::int FROM answers WHERE grade_status = 'failed') AS failed,
-      (SELECT count(*)::int FROM answers WHERE (needs_review OR flagged) AND NOT review_done AND grade_status = 'done') AS review`);
-  res.json({ ok: true, counts: n, role: req.user.role });
+      (SELECT count(*)::int FROM answers WHERE (needs_review OR flagged) AND NOT review_done AND grade_status = 'done') AS review,
+      (SELECT count(*)::int FROM questions WHERE NOT archived AND rubric_status = 'approved') AS approved,
+      (SELECT count(*)::int FROM quizzes WHERE NOT archived) AS "quizzesAll",
+      (SELECT count(*)::int FROM enrollments) AS enrolled,
+      (SELECT count(*)::int FROM attempts WHERE status = 'SUBMITTED' AND submitted_at > now() - interval '7 days') AS "handedInWeek",
+      (SELECT round(avg(score_pct), 1) FROM attempts WHERE status = 'SUBMITTED' AND pending = 0 AND score_pct IS NOT NULL AND submitted_at > now() - interval '30 days') AS "avgScore",
+      (SELECT count(*)::int FROM attempts WHERE status = 'IN_PROGRESS') AS "takingNow"`);
+  if (n.avgScore !== null) n.avgScore = Number(n.avgScore);
+  // Quizzes handed in per day, last 14 days (site time zone)
+  const tz = process.env.TIME_ZONE || 'Asia/Manila';
+  const days = await db.many(`SELECT to_char(d, 'YYYY-MM-DD') AS day,
+      (SELECT count(*)::int FROM attempts a WHERE a.status = 'SUBMITTED' AND (a.submitted_at AT TIME ZONE $1)::date = d) AS n
+    FROM generate_series((now() AT TIME ZONE $1)::date - 13, (now() AT TIME ZONE $1)::date, interval '1 day') AS g(d0), LATERAL (SELECT g.d0::date AS d) x
+    ORDER BY d`, [tz]);
+  const recent = await db.many(`SELECT a.id, a.status, a.score_pct, a.pending, a.submitted_at, u.name, q.title
+    FROM attempts a JOIN users u ON u.id = a.user_id JOIN quizzes q ON q.id = a.quiz_id
+    WHERE a.status <> 'IN_PROGRESS' ORDER BY a.submitted_at DESC NULLS LAST LIMIT 6`);
+  res.json({ ok: true, counts: n, role: req.user.role, days,
+    recent: recent.map((r) => ({ id: r.id, status: r.status, name: r.name, title: r.title, submittedAt: r.submitted_at, pending: r.pending,
+      scorePct: r.score_pct === null ? null : Number(r.score_pct) })) });
 });
 
 // ───────── Courses ─────────

@@ -81,6 +81,11 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   one warning per time away, warning dialog, warnings pill; server counts (`/attempt/:id/leave`); away > 60 s = AWAY_TOO_LONG ends it.
 - **Results**: student result page (auto-refresh while grading; flag button; print); quiz master Results per quiz (stats, attempts,
   open attempt: answers, AI grading, override, regrade, log of events, hand in, delete attempt to allow a retake), CSV export.
+- **Quiz master overview** (`#home`, `showHome` in `assets/master.js`, `GET /master/overview`): maroon welcome banner (greeting,
+  one-line summary, quick buttons), 6 clickable cards with icons and a detail line (courses, questions, published quizzes,
+  students, average score 30 days, to review), a column chart of quizzes handed in per day (last 14 days, site time zone
+  `TIME_ZONE` default Asia/Manila; hover/focus tooltip per day), latest 6 results, a "Getting started" checklist that ticks itself
+  (hidden once all 5 steps are done), and "Needs your attention". Owner asked for it to look less plain.
 - **Pages**: `/` home (editorial MIT-style, public course list), `/student`, `/quiz?id=`, `/result?id=`, `/master` (#home, #courses,
   #bank, #quizzes, #results, #review, #ai, #users, #settings).
 
