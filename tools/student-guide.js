@@ -50,7 +50,7 @@ const focusFix = () => { try { document.hasFocus = () => true; Object.defineProp
   const csv = 'QuestionID,Topic,Question,GuidedAnswer,Points\n' + Q.map((q) => [q.code, q.topic, esc(q.question), esc(q.guided), 10].join(',')).join('\n');
   await m.post(`/master/courses/${pil.id}/import`, { csv, save: true });
   for (const q of (await m.get(`/master/courses/${pil.id}/questions`)).questions) await m.post(`/master/questions/${q.id}/rubric`, { rubric: Q.find((x) => x.code === q.qcode).rubric, approve: true, verified: true });
-  const quiz = await m.post('/master/quizzes', { courseId: pil.id, title: 'Conflict of Laws: Quiz 1', drawCount: 2, timeLimitMin: 60, focusWarnings: 2, focusAction: 'submit', blockCopyPaste: true, published: true });
+  const quiz = await m.post('/master/quizzes', { courseId: pil.id, title: 'Conflict of Laws: Quiz 1', drawCount: 2, timeLimitMin: 60, focusWarnings: 2, focusAction: 'submit', blockCopyPaste: true, requireSeb: true, published: true });
   await m.post('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, creditQuestions: 5, creditMinutes: 60,
     buyInfo: 'Send the payment by GCash to your quiz master, then message them the reference number.' });
 
@@ -58,7 +58,7 @@ const focusFix = () => { try { document.hasFocus = () => true; Object.defineProp
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2 });
   await ctx.addInitScript(focusFix);
   await ctx.addInitScript(() => { const s = document.createElement('style'); s.textContent = '.__hl{outline:4px solid #f2b33d!important;outline-offset:3px!important;box-shadow:0 0 0 9px rgba(242,179,61,.28)!important;border-radius:4px}'; const add = () => (document.head || document.documentElement).appendChild(s); if (document.documentElement) add(); else document.addEventListener('DOMContentLoaded', add); });
-  const page = await ctx.newPage();
+  let page = await ctx.newPage();
   global.__page = page;
   page.on('pageerror', (e) => console.error('page error: ' + e.message));
   page.on('dialog', (d) => d.accept());
@@ -117,6 +117,25 @@ const focusFix = () => { try { document.hasFocus = () => true; Object.defineProp
   // 6. start the quiz
   await page.locator('#tab-quizzes .card:has-text("Conflict of Laws") a.btn').click();
   await page.waitForSelector('#screen-rules:not([hidden])');
+  // 6b. Safe Exam Browser: outside it, the quiz page shows how to open it
+  await page.waitForSelector('#sebBox:not([hidden])');
+  await hl('#sebOpen');
+  await snap('sebbox', '#sebBox');
+  await unhl();
+  // ... then carry on in a browser that says it is Safe Exam Browser (user agent + key header, accepted as "detected")
+  const quizUrl = page.url();
+  const state = await ctx.storageState();
+  const sebCtx = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2, storageState: state,
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 SEB/3.7',
+    extraHTTPHeaders: { 'X-SafeExamBrowser-ConfigKeyHash': 'a'.repeat(64) } });
+  await sebCtx.addInitScript(() => { const s = document.createElement('style'); s.textContent = '.__hl{outline:4px solid #f2b33d!important;outline-offset:3px!important;box-shadow:0 0 0 9px rgba(242,179,61,.28)!important;border-radius:4px}'; const add = () => (document.head || document.documentElement).appendChild(s); if (document.documentElement) add(); else document.addEventListener('DOMContentLoaded', add); });
+  page = await sebCtx.newPage();
+  global.__page = page;
+  page.on('pageerror', (e) => console.error('page error: ' + e.message));
+  page.on('dialog', (d) => d.accept());
+  await page.goto(quizUrl);
+  await page.waitForSelector('#screen-rules:not([hidden])');
+  await page.waitForSelector('#ruleSeb:not([hidden])');
   await page.check('#agree');
   await hl('#startBtn');
   await snap('rules', '#screen-rules .panel');
@@ -141,7 +160,7 @@ const focusFix = () => { try { document.hasFocus = () => true; Object.defineProp
   await page.click('.dialog .ft button:has-text("Hand in")');
   await page.waitForSelector('#screen-done:not([hidden])');
   await worker.drain();
-  await hl('#doneResult');
+  await hl('#doneQuit');
   await snap('done', '#screen-done .panel');
   // 9. the grade
   await page.goto(BASE + '/student#results'); await page.reload(); await page.waitForSelector('#tab-results table');
@@ -261,28 +280,39 @@ function guideHtml(S) {
       ${img('quizcard', 'half')}`)}
   `)}
   ${pageN(5, `
-    ${step(7, 'Start a quiz', `<ol><li>Go to <b>My quizzes</b> and click <span class="btnlike">Start</span> on the quiz.</li><li><b>Read the rules.</b> They tell you how much time you have and what not to do.</li>
-      <li>Tick the box that says you read the rules.</li><li>Click <span class="btnlike">Start quiz</span>. The clock starts now!</li></ol>
-      ${img('rules', 'half')}
-      ${tip('<b>Stay on the quiz page.</b> Do not open other tabs or apps. Each time you leave, you get a warning. Too many warnings and your quiz is handed in by itself.', 'warn')}`)}
+    ${step(7, 'Open the quiz in Safe Exam Browser', `<p>Most quizzes must be taken in <b>Safe Exam Browser</b>. It is a free app that locks your computer while you take the quiz, so you can't open other apps or websites. This keeps the quiz fair for everyone.</p>
+      <p><b>Before quiz day</b> (do this only once):</p>
+      <ol><li>On the quiz page, click <b>safeexambrowser.org</b>. Download Safe Exam Browser and install it.</li>
+      <li>Click <b>Test it</b>. If Safe Exam Browser opens and says it works, you're ready!</li></ol>
+      <p><b>On quiz day:</b></p>
+      <ol start="3"><li>Go to <b>My quizzes</b> and click <span class="btnlike">Start</span> on the quiz.</li><li>Click <span class="btnlike">Open in Safe Exam Browser</span>. If your computer asks, say <b>Open</b> or <b>Allow</b>.</li>
+      <li>Safe Exam Browser opens the quiz on the whole screen. Sign in again there with your email and password.</li></ol>
+      ${img('sebbox')}
+      ${tip('Use a <b>computer</b> (Windows or Mac) or an <b>iPad</b>. Phones, Android tablets and Chromebooks cannot run Safe Exam Browser.', 'warn')}`)}
   `)}
   ${pageN(6, `
-    ${step(8, 'Write your answers', `<p>Read the question. Then type your answer in the big box. The clock at the top shows how much time is left.</p>
+    ${step(8, 'Start a quiz', `<ol><li>In Safe Exam Browser, you see the quiz rules. It says <b>You are in Safe Exam Browser</b>.</li><li><b>Read the rules.</b> They tell you how much time you have and what not to do.</li>
+      <li>Tick the box that says you read the rules.</li><li>Click <span class="btnlike">Start quiz</span>. The clock starts now!</li></ol>
+      ${img('rules', 'half')}
+      ${tip('<b>Stay on the quiz page.</b> In Safe Exam Browser, other apps are locked until you hand in. That is normal! If a quiz does not use Safe Exam Browser, do not open other tabs or apps: each time you leave, you get a warning, and too many warnings hand in your quiz by itself.', 'warn')}`)}
+  `)}
+  ${pageN(7, `
+    ${step(9, 'Write your answers', `<p>Read the question. Then type your answer in the big box. The clock at the top shows how much time is left.</p>
       ${img('quiz')}
       <p>Write your answer in <b>ALAC</b> form. It's easy:</p>
       <div class="alac"><div><b>A</b><span><b>Answer.</b> Say your answer first: "Yes" or "No".</span></div><div><b>L</b><span><b>Legal basis.</b> Name the law that says so.</span></div>
         <div><b>A</b><span><b>Application.</b> Connect the law to the story in the question.</span></div><div><b>C</b><span><b>Conclusion.</b> Say your answer again, in one sentence.</span></div></div>
       ${tip('Your answers are saved by themselves while you type. If your computer turns off, just open the quiz again. Your answers will still be there (but the clock keeps going).')}`)}
   `)}
-  ${pageN(7, `
-    ${step(9, 'Hand in your quiz', `<ol><li>Use the numbers at the top, or <b>Next</b>, to go to the other questions.</li><li>When you're done, click <span class="btnlike">Hand in quiz</span>.</li>
-      <li>The site asks if you're sure. Click <span class="btnlike">Hand in</span>.</li></ol>
+  ${pageN(8, `
+    ${step(10, 'Hand in your quiz', `<ol><li>Use the numbers at the top, or <b>Next</b>, to go to the other questions.</li><li>When you're done, click <span class="btnlike">Hand in quiz</span>.</li>
+      <li>The site asks if you're sure. Click <span class="btnlike">Hand in</span>.</li><li>Click <b>Quit Safe Exam Browser</b> to unlock your computer.</li></ol>
       <div class="two">${img('handin')}${img('done')}</div>
       ${tip('After you hand in, you cannot change your answers anymore. So check them first!')}`)}
-    ${step(10, 'See your grade', `<p>Grading takes about a minute. Then click <b>My results</b> and <span class="btnlike">View</span> (or click <b>See my result</b> right after you hand in).</p>
+    ${step(11, 'See your grade', `<p>Grading takes about a minute. Then click <b>My results</b> and <span class="btnlike">View</span> (or click <b>See my result</b> right after you hand in).</p>
       ${img('results')}`)}
   `)}
-  ${pageN(8, `
+  ${pageN(9, `
     <h1 class="h">Reading your grade</h1>
     <p class="intro">Your result page tells you how you did and how to do better next time.</p>
     ${step('A', 'Your score', `<p>The big number on the right is your score. Below it you see the points for each question.</p>${img('score', 'small')}`)}
@@ -291,7 +321,7 @@ function guideHtml(S) {
       <div class="keys"><i style="background:#2e8540">✓</i><span><b>made</b>: you said it. Great!</span><i style="background:#c38b00">½</i><span><b>partly made</b>: you said some of it.</span><i style="background:#c0392b">✕</i><span><b>missing</b>: you forgot it. Learn this one!</span></div>
       ${img('kp')}`)}
   `)}
-  ${pageN(9, `
+  ${pageN(10, `
     ${step('D', 'What you did well, and how to get better', `<p>Read these tips. Then click <b>Show the guided answer</b> to see the model answer. Compare it with yours.</p>${img('feedback')}${img('guided')}`)}
     ${step('E', 'Think the grade is wrong?', `<p>Click <b>Ask my quiz master to check this grade</b> and say why. Your quiz master will look at it.</p>`)}
     <h1 class="h" style="margin-top:8mm">Words to know</h1>
@@ -301,6 +331,7 @@ function guideHtml(S) {
       <dt>Credit</dt><dd>A ticket for one quiz. Bigger quizzes need more credits.</dd>
       <dt>Day pass</dt><dd>Take as many quizzes as you want for 24 hours.</dd>
       <dt>Guided answer</dt><dd>The model answer your quiz master wrote. Your answer is graded against it.</dd>
+      <dt>Safe Exam Browser</dt><dd>A free app that locks your computer during a quiz, so no one can cheat.</dd>
       <dt>ALAC</dt><dd>Answer, Legal basis, Application, Conclusion: the way to write a bar essay.</dd>
     </dl>
     ${tip('Every time you take a quiz again, you get <b>new questions</b> you have not seen yet. So keep practicing!')}
