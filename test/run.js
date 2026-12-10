@@ -216,6 +216,44 @@ function client(base) {
     ok(st4.ok && w.dayPasses === 0 && w.passUntil && new Date(w.passUntil) - Date.now() > 23.9 * 3600e3, 'no credits left: the day pass starts (24 hours)');
     const lv = await stu('/student/attempt/' + st4.attemptId + '/leave', { event: 'TAB_SWITCH' });
     ok(lv.status === 'VOIDED', 'void mode with 0 warnings: leaving voids the quiz');
+
+    // ── Letting a voided student continue ──
+    {
+      const aid = st4.attemptId;
+      await db.query(`UPDATE answers SET body = 'My saved answer' WHERE attempt_id = $1`, [aid]);
+      // pretend it had a 30-minute limit and was voided with 12 minutes left
+      await db.query(`UPDATE attempts SET deadline = submitted_at + interval '12 minutes', focus_warnings = 3 WHERE id = $1`, [aid]);
+      const row = (await admin('/master/quizzes/' + quiz.id + '/attempts')).attempts.find((x) => x.id === aid);
+      ok(row.minutesLeft === 12, 'Results show the minutes left when it was voided');
+      const walletBefore = (await stu('/student/home')).wallet;
+      ok((await admin('/master/attempts/' + aid + '/reopen', {})).ok, 'quiz master lets the student continue');
+      let a = await db.one('SELECT * FROM attempts WHERE id = $1', [aid]);
+      const mins = (new Date(a.deadline) - Date.now()) / 60000;
+      ok(a.status === 'IN_PROGRESS' && a.focus_warnings === 0 && !a.end_reason && !a.submitted_at && mins > 11.5 && mins <= 12, 'reopened: warnings back to 0 and the 12 minutes they had left');
+      const view = (await stu('/student/attempt/' + aid)).attempt;
+      ok(view && view.status === 'IN_PROGRESS' && view.questions.length > 0 && view.questions.every((x) => x.answer === 'My saved answer'), 'the student continues with the same questions and saved answers');
+      ok((await stu('/student/start', { quizId: quiz.id })).attemptId === aid, 'opening the quiz again resumes it');
+      const walletAfter = (await stu('/student/home')).wallet;
+      ok(walletAfter.credits === walletBefore.credits && walletAfter.dayPasses === walletBefore.dayPasses, 'continuing uses no credit');
+      ok((await db.one(`SELECT detail FROM events WHERE attempt_id = $1 AND event = 'REOPENED'`, [aid])).detail.includes('12 min'), 'the log says who let them continue');
+      ok((await admin('/master/attempts/' + aid + '/reopen', {})).code === 'NOT_VOIDED', 'only a voided quiz can be reopened');
+      // reset warnings while taking it
+      await admin('/master/quizzes', { id: quiz.id, courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, focusWarnings: 2, focusAction: 'void', published: true });
+      ok((await stu('/student/attempt/' + aid + '/leave', { event: 'TAB_SWITCH' })).warningsUsed === 1, 'one warning used');
+      ok((await admin('/master/attempts/' + aid + '/reset-warnings', {})).ok && (await db.one('SELECT focus_warnings FROM attempts WHERE id = $1', [aid])).focus_warnings === 0, 'Reset warnings sets them back to 0');
+      // voided again, then everyone voided at once, with a number of minutes picked by the quiz master
+      await admin('/master/quizzes', { id: quiz.id, courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, focusWarnings: 0, focusAction: 'void', published: true });
+      ok((await stu('/student/attempt/' + aid + '/leave', { event: 'TAB_SWITCH' })).status === 'VOIDED', 'voided again');
+      const all = await admin('/master/quizzes/' + quiz.id + '/reopen-voided', {});
+      ok(all.reopened === 1 && all.skipped === 0, 'Let all voided continue');
+      await stu('/student/attempt/' + aid + '/leave', { event: 'TAB_SWITCH' });
+      await admin('/master/attempts/' + aid + '/reopen', { minutes: 20 });
+      a = await db.one('SELECT * FROM attempts WHERE id = $1', [aid]);
+      ok(Math.round((new Date(a.deadline) - Date.now()) / 60000) === 20, 'the quiz master can give a different number of minutes');
+      ok((await stu('/master/attempts/' + aid + '/reopen', {})).code === 'FORBIDDEN', 'students cannot reopen quizzes');
+      await stu('/student/attempt/' + aid + '/leave', { event: 'TAB_SWITCH' });
+      ok((await db.one('SELECT status FROM attempts WHERE id = $1', [aid])).status === 'VOIDED', '(left voided for the next tests)');
+    }
     await admin('/master/quizzes', { id: quiz.id, courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, timeLimitMin: 1, focusAction: 'record', published: true });
     const st5 = await stu('/student/start', { quizId: quiz.id });
     ok(st5.ok && (await db.one('SELECT paid_with FROM attempts WHERE id = $1', [st5.attemptId])).paid_with === 'pass', 'while the pass is on, quizzes are free');

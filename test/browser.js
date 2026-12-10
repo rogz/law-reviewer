@@ -176,6 +176,27 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     ok(await page.locator('#doneResult').isHidden(), 'voided: no result link');
     await unhide(page);
 
+    // ── The quiz master lets the voided student continue ──
+    const rp = await adminCtx.newPage();
+    rp.on('pageerror', (e) => errors.push(e.message));
+    await rp.goto('/master#results');
+    await rp.locator('#rQuiz').waitFor();
+    await rp.selectOption('#rQuiz', { label: 'Void quiz — ' + (await rp.locator('#rQuiz option', { hasText: 'Void quiz' }).textContent()).split(' — ')[1] });
+    await rp.locator('[data-reopen]').waitFor();
+    ok(await rp.locator('#rReopenAll').isVisible(), 'Results offer "Let all voided continue"');
+    await rp.click('[data-reopen]');
+    await rp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/reopen.png' : '/dev/null' }).catch(() => {});
+    await rp.click('.dialog .ft button:has-text("Let them continue")');
+    await rp.waitForFunction(() => !document.querySelector('[data-reopen]'));
+    ok(true, 'Let continue: the quiz is no longer voided');
+    await rp.close();
+    await page.goto('/quiz?id=' + voidQuiz.id);
+    await page.locator('#screen-quiz').waitFor();
+    ok(await page.locator('#warnPill').isHidden(), 'the student is back in the same quiz');
+    await hide(page);
+    await page.locator('#screen-done').waitFor();
+    await unhide(page);
+
     // ── Timer: the quiz is handed in at 0 ──
     await call('/master/quizzes', { id: voidQuiz.id, courseId: course.id, title: 'Void quiz', drawCount: 2, focusAction: 'record', timeLimitMin: 30, published: true });
     await page.goto('/quiz?id=' + voidQuiz.id);

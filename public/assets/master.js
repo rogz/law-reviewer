@@ -589,8 +589,9 @@
     const r = await api('/master/quizzes/' + state.quizId + '/attempts');
     const done = r.attempts.filter((a) => a.status === 'SUBMITTED' && !a.pending);
     const avg = done.length ? done.reduce((s, a) => s + a.scorePct, 0) / done.length : null;
+    const voided = r.attempts.filter((a) => a.status === 'VOIDED');
     main().innerHTML = `<div class="panel"><div class="hd"><div class="row"><h2>Results</h2><select id="rQuiz" style="width:auto">${qz.map((q) => `<option value="${q.id}"${q.id === state.quizId ? ' selected' : ''}>${esc(q.title)} — ${esc(q.courseName)}</option>`).join('')}</select></div>
-      <a class="btn" href="/api/master/quizzes/${state.quizId}/results.csv">Download CSV</a></div>
+      <div class="row">${voided.length ? `<button class="btn" id="rReopenAll">Let all voided continue (${voided.length})</button>` : ''}<a class="btn" href="/api/master/quizzes/${state.quizId}/results.csv">Download CSV</a></div></div>
       <div class="bd"><div class="statgrid"><div class="stat"><b>${r.attempts.length}</b><span>Attempts</span></div><div class="stat"><b>${pct(avg === null ? null : Math.round(avg * 10) / 10)}</b><span>Average</span></div>
         <div class="stat"><b>${r.attempts.filter((a) => a.status === 'IN_PROGRESS').length}</b><span>Taking it now</span></div><div class="stat"><b>${r.attempts.reduce((s, a) => s + a.review + a.failed, 0)}</b><span>Answers to review</span></div></div></div>
       ${r.attempts.length ? `<div class="tablewrap"><table class="list"><thead><tr><th>Student</th><th>Status</th><th>Score</th><th>Left page</th><th>Started</th><th></th></tr></thead><tbody>
@@ -599,9 +600,31 @@
           ${a.review + a.failed ? ` <span class="tag warn">${a.review + a.failed} to review</span>` : ''}${a.endReason ? `<div class="small muted">${esc(a.endReason)}</div>` : ''}</td>
         <td class="num"><b>${a.status === 'SUBMITTED' ? pct(a.scorePct) : '—'}</b>${a.pointsTotal ? `<div class="small muted">${pts(a.pointsEarned)} / ${pts(a.pointsTotal)}</div>` : ''}</td>
         <td class="num">${a.leftCount}× <span class="small muted">(${a.focusWarnings} warning${a.focusWarnings === 1 ? '' : 's'})</span></td><td class="small nowrap">${esc(fmtDate(a.startedAt))}</td>
-        <td class="nowrap"><button class="btn small" data-open="${a.id}">Open</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nobody has taken this quiz yet.</div>'}</div>`;
+        <td class="nowrap">${a.status === 'VOIDED' ? `<button class="btn small" data-reopen="${a.id}">Let continue</button> ` : ''}<button class="btn small" data-open="${a.id}">Open</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nobody has taken this quiz yet.</div>'}</div>`;
     $('#rQuiz').onchange = () => { state.quizId = $('#rQuiz').value; showResults(); };
     $$('[data-open]').forEach((b) => { b.onclick = () => openAttempt(b.dataset.open, r.attempts.find((a) => a.id === b.dataset.open), showResults); });
+    $$('[data-reopen]').forEach((b) => { b.onclick = () => letContinue(r.attempts.find((a) => a.id === b.dataset.reopen), showResults); });
+    if ($('#rReopenAll')) $('#rReopenAll').onclick = async () => {
+      if (!(await confirmBox('Let voided students continue', `Let all ${voided.length} voided student${voided.length === 1 ? '' : 's'} continue this quiz? Each gets the same questions and saved answers, warnings back to 0, and the time they had left (at least 5 minutes). No new credit is used. They open the quiz again from My quizzes.`, 'Let them continue'))) return;
+      const x = await api('/master/quizzes/' + state.quizId + '/reopen-voided', {});
+      toast(`${x.reopened} can continue now${x.skipped ? `; ${x.skipped} not, because they already started another try` : ''}`, x.skipped > 0);
+      showResults();
+    };
+  }
+
+  /** Reopens one voided quiz, asking how many minutes to give when it has a time limit. */
+  function letContinue(a, after) {
+    const timed = a.minutesLeft !== null && a.minutesLeft !== undefined;
+    const d = dialog('Let ' + a.name + ' continue', `<p style="margin-top:0">They get the same questions with their saved answers, and their warnings go back to <b>0</b>. No new credit is used.
+        They open the quiz again from <b>My quizzes</b> (if the quiz page is still open, they reload it).</p>
+      ${timed ? `<div class="field" style="max-width:260px"><label for="roMin">Minutes to finish</label><input type="number" id="roMin" min="1" max="600" value="${Math.max(5, a.minutesLeft)}">
+        <div class="hint">They had ${a.minutesLeft} minute${a.minutesLeft === 1 ? '' : 's'} left when it was voided. The time starts now.</div></div>` : '<p class="muted">This quiz has no time limit.</p>'}`, {
+      buttons: [{ label: 'Cancel' }, { label: 'Let them continue', primary: true, onClick: async (ov) => {
+        await api('/master/attempts/' + a.id + '/reopen', { minutes: timed ? $('#roMin', ov).value : 0 });
+        toast(a.name + ' can continue the quiz now'); after && after();
+      } }],
+    });
+    return d;
   }
 
   async function openAttempt(id, row, after) {
@@ -625,6 +648,8 @@
       wide: true,
       buttons: [
         ...(r.status === 'IN_PROGRESS' ? [{ label: 'Hand it in now', onClick: async () => { await api('/master/attempts/' + id + '/hand-in', {}); toast('Handed in'); after && after(); } }] : []),
+        ...(r.status === 'IN_PROGRESS' && r.focusWarnings > 0 ? [{ label: `Reset warnings (${r.focusWarnings})`, onClick: async () => { await api('/master/attempts/' + id + '/reset-warnings', {}); toast('Warnings reset to 0'); after && after(); } }] : []),
+        ...(r.status === 'VOIDED' && row ? [{ label: 'Let them continue', primary: true, onClick: () => { setTimeout(() => letContinue(row, after), 0); } }] : []),
         { label: 'Delete attempt (allow a retake)', danger: true, onClick: async () => {
           if (!(await confirmBox('Delete attempt', 'Delete this attempt and its answers? The student can then take the quiz again. This cannot be undone.', 'Delete', true))) return true;
           await api('/master/attempts/' + id + '/delete', {}); toast('Attempt deleted'); after && after();

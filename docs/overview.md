@@ -111,6 +111,11 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   word count, autosave every 10 s and on leaving; timer from server time, auto hand-in at 0; reload resumes the same attempt
   (not counted as leaving). Leaving = `visibilitychange` hidden (TAB_SWITCH) or window without focus > 1.5 s (LEFT_WINDOW);
   one warning per time away, warning dialog, warnings pill; server counts (`/attempt/:id/leave`); away > 60 s = AWAY_TOO_LONG ends it.
+- **Let voided students continue** (owner asked, Dec 2026): Results → "Let continue" on a voided row (or in its Open box), or
+  "Let all voided continue (N)" for the quiz (`POST /master/attempts/:id/reopen`, `/master/quizzes/:id/reopen-voided`). Same attempt,
+  questions and saved answers; `focus_warnings` back to 0; no credit; time = the minutes left when voided (at least 5; the quiz master
+  can type another number for one student); no time limit stays none. Refused if the student already started another try (`OTHER_OPEN`).
+  Event `REOPENED` in the log. **Reset warnings** (`/attempts/:id/reset-warnings`, event `WARNINGS_RESET`) for someone still taking it.
 - **Results**: student result page (auto-refresh while grading; flag button; print); quiz master Results per quiz (stats, attempts,
   open attempt: answers, AI grading, override, regrade, log of events, hand in, delete attempt to allow a retake), CSV export.
 - **Quiz master overview** (`#home`, `showHome` in `assets/master.js`, `GET /master/overview`): maroon welcome banner (greeting,

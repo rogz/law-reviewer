@@ -400,7 +400,11 @@ router.post('/quizzes/:id/delete', async (req, res) => {
 
 // ───────── Results ─────────
 
+/** Minutes the student still had when the quiz ended (null = no time limit). */
+const minutesLeftAtEnd = (a) => (a.deadline ? Math.max(0, Math.ceil((new Date(a.deadline) - new Date(a.submitted_at || Date.now())) / 60000)) : null);
+
 const attemptRow = (a) => ({
+  minutesLeft: a.status === 'VOIDED' ? minutesLeftAtEnd(a) : null,
   id: a.id, userId: a.user_id, name: a.name, email: a.email, studentNo: a.student_no, status: a.status, startedAt: a.started_at,
   submittedAt: a.submitted_at, endReason: a.end_reason, focusWarnings: a.focus_warnings, leftCount: a.left_count,
   scorePct: a.score_pct === null ? null : Number(a.score_pct), pointsEarned: a.points_earned === null ? null : Number(a.points_earned),
@@ -438,6 +442,52 @@ router.post('/attempts/:id/delete', async (req, res) => {
     const a = (await t.query('DELETE FROM attempts WHERE id = $1 RETURNING user_id, paid_with', [req.params.id])).rows[0];
     if (a) await credits.refund(t, a);
   });
+  res.json({ ok: true });
+});
+
+/**
+ * Lets a student continue a voided quiz: the same questions and saved answers, warnings back to 0, no new credit.
+ * Time: the minutes they had left when it was voided (at least 5), or `minutes` when the quiz master gives a number.
+ * Returns false when it can't be reopened (not voided, or the student already started another try of this quiz).
+ */
+async function reopenAttempt(a, minutes, by) {
+  if (a.status !== 'VOIDED') return false;
+  if (await db.one(`SELECT 1 FROM attempts WHERE quiz_id = $1 AND user_id = $2 AND status = 'IN_PROGRESS'`, [a.quiz_id, a.user_id])) return false;
+  const left = minutesLeftAtEnd(a);
+  const give = left === null ? null : (minutes > 0 ? minutes : Math.max(5, left));
+  const deadline = give === null ? null : new Date(Date.now() + give * 60000);
+  const r = await db.one(`UPDATE attempts SET status = 'IN_PROGRESS', submitted_at = NULL, end_reason = NULL, focus_warnings = 0, last_seen = now(), deadline = $2
+    WHERE id = $1 AND status = 'VOIDED' RETURNING id`, [a.id, deadline]);
+  if (!r) return false;
+  await db.query('INSERT INTO events (attempt_id, event, detail) VALUES ($1, $2, $3)',
+    [a.id, 'REOPENED', `Allowed to continue by ${by}; warnings reset to 0${give === null ? '' : '; ' + give + ' min to finish'}`]);
+  await worker.recalcAttempt(a.id);
+  return true;
+}
+
+router.post('/attempts/:id/reopen', async (req, res) => {
+  const a = await need('SELECT * FROM attempts WHERE id = $1', req.params.id, 'Attempt');
+  if (a.status !== 'VOIDED') throw fail(400, 'NOT_VOIDED', 'Only a voided quiz can be continued.');
+  const minutes = int(req.body && req.body.minutes, 0, 0, 600);
+  if (!(await reopenAttempt(a, minutes, req.user.name))) throw fail(409, 'OTHER_OPEN', 'This student is taking another try of this quiz right now. Hand that one in or delete it first.');
+  res.json({ ok: true });
+});
+
+// Every voided try of a quiz, each with the time it had left
+router.post('/quizzes/:id/reopen-voided', async (req, res) => {
+  const q = await getQuiz(req.params.id);
+  const rows = await db.many(`SELECT * FROM attempts WHERE quiz_id = $1 AND status = 'VOIDED' ORDER BY started_at`, [q.id]);
+  let done = 0;
+  for (const a of rows) if (await reopenAttempt(a, 0, req.user.name)) done++;
+  res.json({ ok: true, reopened: done, skipped: rows.length - done });
+});
+
+// Sets the warnings of a quiz being taken back to 0 (e.g. the student's internet dropped)
+router.post('/attempts/:id/reset-warnings', async (req, res) => {
+  const a = await need('SELECT * FROM attempts WHERE id = $1', req.params.id, 'Attempt');
+  if (a.status !== 'IN_PROGRESS') throw fail(400, 'NOT_OPEN', 'This quiz is not being taken right now.');
+  await db.query('UPDATE attempts SET focus_warnings = 0 WHERE id = $1', [a.id]);
+  await db.query('INSERT INTO events (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'WARNINGS_RESET', 'Warnings reset to 0 by ' + req.user.name]);
   res.json({ ok: true });
 });
 
