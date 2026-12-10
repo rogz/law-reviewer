@@ -171,6 +171,13 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_at timestamptz;
 -- 'request' (asks, a quiz master approves) or 'open' (joins right away). The join code always works.
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS listed boolean NOT NULL DEFAULT true;
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS join_mode text NOT NULL DEFAULT 'request';
+-- Course picture (shown on Browse courses); image_at changes with each new picture
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS image_at timestamptz;
+CREATE TABLE IF NOT EXISTS course_images (
+  course_id uuid PRIMARY KEY REFERENCES courses(id) ON DELETE CASCADE,
+  mime      text NOT NULL,
+  image     text NOT NULL
+);
 CREATE TABLE IF NOT EXISTS join_requests (
   course_id  uuid NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
   user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

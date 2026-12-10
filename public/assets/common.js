@@ -102,20 +102,29 @@
     if (n) n.textContent = displayName(me);
   }
 
-  /** Shrinks a chosen photo to a 256 × 256 JPEG (cut to a square from the middle). */
-  async function squarePhoto(file) {
+  /** Shrinks a chosen picture to a w × h JPEG, cut from the middle so it fills the shape. */
+  async function shrinkImage(file, w, h) {
     const url = URL.createObjectURL(file);
     try {
       const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = url; });
-      const side = Math.min(img.naturalWidth, img.naturalHeight);
-      const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+      const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+      const sw = w / scale, sh = h / scale;
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
       const g = cv.getContext('2d');
-      g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 256);
-      g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 256, 256);
+      g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+      g.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, 0, 0, w, h);
       return cv.toDataURL('image/jpeg', 0.85);
     } catch (e) {
-      throw new Error('That photo could not be opened. Choose a JPG or PNG picture.');
+      throw new Error('That picture could not be opened. Choose a JPG or PNG picture.');
     } finally { URL.revokeObjectURL(url); }
+  }
+  const squarePhoto = (file) => shrinkImage(file, 256, 256);
+
+  /** A course's picture, or a maroon block with its initials when it has none. */
+  function courseCover(c, cls) {
+    if (c.imageUrl) return `<img class="cover ${cls || ''}" src="${esc(c.imageUrl)}" alt="">`;
+    const ini = String(c.name || '?').split(/\s+/).filter((w) => /^[A-Za-z0-9]/.test(w) && !/^(of|and|the|in|on|for|to)$/i.test(w)).slice(0, 3).map((w) => w[0].toUpperCase()).join('');
+    return `<div class="cover ph ${cls || ''}" aria-hidden="true"><span>${esc(ini || '?')}</span></div>`;
   }
 
   /** Top bar with the site name and the signed-in user. */
@@ -227,5 +236,5 @@
     </div>`;
   }
 
-  window.App = { $, $$, esc, api, toast, dialog, confirmBox, fmtDate, toLocalInput, fromLocalInput, copyText, renderTopbar, requireRole, homeFor, displayName, avatarHtml, paintMe, pct, pts, meterClass, gradingHtml };
+  window.App = { $, $$, esc, api, toast, dialog, confirmBox, fmtDate, toLocalInput, fromLocalInput, copyText, renderTopbar, requireRole, homeFor, displayName, avatarHtml, paintMe, shrinkImage, courseCover, pct, pts, meterClass, gradingHtml };
 })();

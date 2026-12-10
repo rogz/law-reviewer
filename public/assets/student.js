@@ -67,7 +67,7 @@
     const waiting = catalog.filter((c) => c.status === 'pending');
     $('#tab-courses').innerHTML = `<div class="panel"><div class="hd"><h2>My courses</h2></div><div class="bd">
       <form id="joinForm" class="row" style="margin-bottom:14px"><input type="text" id="joinCode" placeholder="Join code from your quiz master" style="max-width:260px" required><button class="btn primary">Join course</button></form>
-      ${data.courses.length ? `<table class="list"><tbody>${data.courses.map((c) => `<tr><td><b>${esc(c.name)}</b>${c.description ? `<div class="small muted">${esc(c.description)}</div>` : ''}</td></tr>`).join('')}</tbody></table>`
+      ${data.courses.length ? `<table class="list"><tbody>${data.courses.map((c) => `<tr><td><div class="course-cell">${App.courseCover(c, 'thumb')}<div><b>${esc(c.name)}</b>${c.description ? `<div class="small muted">${esc(c.description)}</div>` : ''}</div></div></td></tr>`).join('')}</tbody></table>`
         : '<div class="empty">You have not joined a course yet. <a href="#browse">Browse the courses</a>.</div>'}
       ${waiting.length ? `<h3 class="settings-h">Waiting for approval</h3><table class="list"><tbody>${waiting.map((c) => `<tr><td><b>${esc(c.name)}</b></td>
         <td><span class="tag warn">Request sent</span></td><td style="text-align:right"><button class="btn small" data-cancel="${c.id}">Cancel request</button></td></tr>`).join('')}</tbody></table>` : ''}</div></div>`;
@@ -76,8 +76,10 @@
   }
 
   // ── Browse courses ──
+  const courseMeta = (c) => [c.quizzes + ' quiz' + (c.quizzes === 1 ? '' : 'zes'), c.questions + ' question' + (c.questions === 1 ? '' : 's'), c.students + ' student' + (c.students === 1 ? '' : 's')].join(' · ');
+
   function courseCard(c) {
-    const meta = [c.quizzes + ' quiz' + (c.quizzes === 1 ? '' : 'zes'), c.questions + ' question' + (c.questions === 1 ? '' : 's'), c.students + ' student' + (c.students === 1 ? '' : 's')].join(' · ');
+    const meta = courseMeta(c);
     const action = {
       joined: '<span class="tag ok">Joined</span><a class="btn small" href="#quizzes">Go to quizzes</a>',
       pending: `<span class="tag warn">Request sent</span><button class="btn small" data-cancel="${c.id}">Cancel request</button>`,
@@ -85,9 +87,25 @@
       none: c.joinMode === 'open' ? `<span></span><button class="btn small primary" data-ask="${c.id}">Join course</button>`
         : `<span class="small muted">Needs approval</span><button class="btn small primary" data-ask="${c.id}">Ask to join</button>`,
     }[c.status];
-    return `<div class="card course-card"><h3>${esc(c.name)}</h3>
+    return `<div class="card course-card"><button type="button" class="cover-btn" data-more="${c.id}" aria-label="About ${esc(c.name)}">${App.courseCover(c)}</button>
+      <h3><button type="button" class="linklike" data-more="${c.id}">${esc(c.name)}</button></h3>
       ${c.description ? `<p class="desc">${esc(c.description)}</p>` : '<p class="desc muted">No description yet.</p>'}
+      ${c.description.length > 140 || c.description.includes('\n') ? `<button type="button" class="linklike small read-more" data-more="${c.id}">Read more</button>` : ''}
       <div class="meta">${meta}</div><div class="foot">${action}</div></div>`;
+  }
+
+  /** The whole course: big picture, full description, and the same join button as the card. */
+  function courseDetails(c) {
+    const status = { joined: '<span class="tag ok">Joined</span>', pending: '<span class="tag warn">Request sent</span>', declined: '<span class="tag grey">Not approved</span>',
+      none: c.joinMode === 'open' ? '<span class="tag ok">Open to join</span>' : '<span class="tag">Needs approval</span>' }[c.status];
+    const btn = { joined: { label: 'Go to quizzes', primary: true, onClick: () => { location.hash = '#quizzes'; } },
+      pending: { label: 'Cancel request', onClick: () => cancelRequest(c.id) },
+      declined: { label: 'Ask again', primary: true, onClick: () => { setTimeout(() => askToJoin(c), 0); } },
+      none: { label: c.joinMode === 'open' ? 'Join course' : 'Ask to join', primary: true, onClick: () => { setTimeout(() => askToJoin(c), 0); } } }[c.status];
+    dialog(c.name, `<div class="course-detail">${App.courseCover(c)}
+      <div class="row" style="margin:12px 0 6px;justify-content:space-between">${status}<span class="small muted">${esc(courseMeta(c))}</span></div>
+      ${c.description ? `<div class="pre">${esc(c.description)}</div>` : '<p class="muted">No description yet.</p>'}</div>`,
+    { wide: true, buttons: [{ label: 'Close' }, btn] });
   }
 
   function renderBrowse() {
@@ -105,6 +123,7 @@
       : `<div class="empty">${catalog.length ? 'No course matches your search.' : 'No courses are listed yet. Ask your quiz master for a join code.'}</div>`;
     $$('#browseCards [data-ask]').forEach((b) => { b.onclick = () => askToJoin(catalog.find((c) => c.id === b.dataset.ask)); });
     $$('#browseCards [data-cancel]').forEach((b) => { b.onclick = () => cancelRequest(b.dataset.cancel); });
+    $$('#browseCards [data-more]').forEach((b) => { b.onclick = () => courseDetails(catalog.find((c) => c.id === b.dataset.more)); });
   }
 
   async function sendRequest(c, message) {

@@ -61,4 +61,15 @@ function parseCsv(text) {
   return rows.filter((r) => r.some((c) => String(c).trim() !== ''));
 }
 
-module.exports = { HttpError, fail, randomCode, cleanCode, str, bool, int, isUuid, emailOk, sha256, toCsv, parseCsv };
+// A picture sent by the page as a data: URL. Only real JPEG, PNG or WebP files (checked by their first bytes) up to maxKb.
+const IMAGE_TYPES = { 'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50, 0x4e, 0x47], 'image/webp': [0x52, 0x49, 0x46, 0x46] };
+function parseImage(dataUrl, maxKb) {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  if (!m) throw fail(400, 'IMAGE', 'Choose a picture (JPG, PNG or WebP).');
+  const bytes = Buffer.from(m[2], 'base64');
+  if (bytes.length > maxKb * 1024) throw fail(400, 'TOO_BIG', 'That picture is too big. Choose a smaller one.');
+  if (!IMAGE_TYPES[m[1]].every((x, k) => bytes[k] === x)) throw fail(400, 'IMAGE', 'That file is not a picture. Choose a JPG, PNG or WebP image.');
+  return { mime: m[1], base64: bytes.toString('base64') };
+}
+
+module.exports = { HttpError, fail, randomCode, cleanCode, str, bool, int, isUuid, emailOk, sha256, toCsv, parseCsv, parseImage };

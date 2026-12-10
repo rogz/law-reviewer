@@ -279,13 +279,29 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await mp.click('.dialog .x');
 
     // ── Browse courses: a student asks to join, the quiz master approves ──
-    await call('/master/courses', { name: 'Commercial Law II', description: 'Finals review on negotiable instruments, insurance and transportation.' });
+    const longDesc = 'Finals review on negotiable instruments, insurance and transportation. ' + 'It covers corporation law, partnership, agency, trust, sales, credit transactions and banking. '.repeat(4) + 'THE END.';
+    await call('/master/courses', { name: 'Commercial Law II', description: longDesc });
+    // add a picture through the course editor
+    await mp.goto('/master#courses');
+    await mp.locator('tr', { hasText: 'Commercial Law II' }).locator('[data-edit]').click();
+    await mp.setInputFiles('#cImgFile', { name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+    await mp.locator('#cImgPrev img').waitFor();
+    await mp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/course-edit.png' : '/dev/null' }).catch(() => {});
+    await mp.click('.dialog .ft button:has-text("Save")');
+    await mp.locator('tr', { hasText: 'Commercial Law II' }).locator('img.cover.thumb').waitFor();
+    ok(await mp.locator('tr', { hasText: 'Commercial Law II' }).locator('img.cover.thumb').evaluate((i) => i.complete && i.naturalWidth === 960 && i.naturalHeight === 540), 'course picture added in the editor: saved as 960 × 540 and shown in the Courses list');
     const sp = await ctx.newPage();
     sp.on('pageerror', (e) => errors.push(e.message));
     await sp.goto('/student#browse');
     const cl2 = () => sp.locator('#browseCards .course-card', { hasText: 'Commercial Law II' });
     await cl2().waitFor();
+    ok(await cl2().locator('img.cover').count() === 1 && await sp.locator('#browseCards .course-card', { hasText: 'Private International Law' }).locator('.cover.ph').count() === 1, 'Browse courses shows the picture, or initials when there is none');
     ok((await cl2().textContent()).includes('Finals review') && (await cl2().locator('[data-ask]').textContent()) === 'Ask to join', 'Browse courses lists the course with Ask to join');
+    ok(await cl2().locator('.read-more').isVisible() && !(await sp.locator('#browseCards .course-card', { hasText: 'Private International Law' }).locator('.read-more').count()), 'a long description shows "Read more"');
+    await cl2().locator('.read-more').click();
+    ok((await sp.textContent('.course-detail')).includes('THE END.'), 'Read more shows the whole description');
+    await sp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/course-detail.png' : '/dev/null' }).catch(() => {});
+    await sp.click('.dialog .ft button:has-text("Close")');
     await cl2().locator('[data-ask]').click();
     await sp.fill('#reqMsg', 'Section B, Saturday class');
     await sp.click('.dialog .ft button:has-text("Send request")');
@@ -296,7 +312,7 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await sp.fill('#browseSearch', '');
     await sp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/browse.png' : '/dev/null' }).catch(() => {});
 
-    await mp.goto('/master#courses');
+    await mp.goto('/master#courses'); await mp.reload();
     await mp.locator('#joinRequests').waitFor();
     ok((await mp.textContent('#bRequests')) === '1', 'the Courses menu shows 1 request');
     ok((await mp.textContent('#joinRequests')).includes('Section B, Saturday class'), "the quiz master sees the student's note");

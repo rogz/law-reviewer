@@ -122,7 +122,7 @@
         <td>${r.status === 'approved' ? '<span class="tag ok">Approved</span>' : '<span class="tag grey">Declined</span>'}</td><td class="small muted nowrap">${esc(fmtDate(r.decidedAt))}${r.decidedBy ? ' by ' + esc(r.decidedBy) : ''}</td></tr>`).join('')}</tbody></table></div></details>` : '';
     main().innerHTML = requestsPanel + `<div class="panel"><div class="hd"><h2>Courses</h2><button class="btn primary" id="newCourse">+ New course</button></div>
       ${list.length ? `<div class="tablewrap"><table class="list"><thead><tr><th>Course</th><th>Join code</th><th>Questions</th><th>Students</th><th>Quizzes</th><th></th></tr></thead><tbody>
-      ${list.map((c) => `<tr${c.archived ? ' style="opacity:.55"' : ''}><td><b>${esc(c.name)}</b>${c.archived ? ' <span class="tag grey">Archived</span>' : !c.listed ? ' <span class="tag grey" title="Not shown under Browse courses; students join with the code">Code only</span>' : c.joinMode === 'open' ? ' <span class="tag ok" title="Students join from Browse courses without asking">Open to all</span>' : ''}${c.description ? `<div class="small muted">${esc(c.description)}</div>` : ''}</td>
+      ${list.map((c) => `<tr${c.archived ? ' style="opacity:.55"' : ''}><td><div class="course-cell">${App.courseCover(c, 'thumb')}<div><b>${esc(c.name)}</b>${c.archived ? ' <span class="tag grey">Archived</span>' : !c.listed ? ' <span class="tag grey" title="Not shown under Browse courses; students join with the code">Code only</span>' : c.joinMode === 'open' ? ' <span class="tag ok" title="Students join from Browse courses without asking">Open to all</span>' : ''}${c.description ? `<div class="small muted">${esc(c.description)}</div>` : ''}</div></div></td>
         <td><span class="code-box" style="font-size:15px;padding:3px 8px">${esc(c.joinCode)}</span></td>
         <td class="num">${c.questions} <span class="small muted">(${c.ready} ready)</span></td><td class="num">${c.students}${c.requests ? ` <span class="tag warn">+${c.requests} asking</span>` : ''}</td><td class="num">${c.quizzes}</td>
         <td class="nowrap"><button class="btn small" data-link="${c.id}">Copy join link</button> <button class="btn small" data-students="${c.id}">Students</button> <button class="btn small" data-edit="${c.id}">Edit</button></td></tr>`).join('')}
@@ -154,6 +154,12 @@
   function editCourse(c) {
     dialog(c ? 'Edit course' : 'New course', `
       <div class="field"><label for="cName">Name</label><input type="text" id="cName" value="${esc(c ? c.name : '')}" placeholder="e.g. Private International Law"></div>
+      <div class="field"><label>Course picture (optional)</label>
+        <div class="cover-edit"><div id="cImgPrev">${App.courseCover(c || { name: '' })}</div>
+          <div><div class="row"><button type="button" class="btn small" id="cImgPick">${c && c.imageUrl ? 'Change picture' : 'Add a picture'}</button>
+            <button type="button" class="btn small" id="cImgDrop"${c && c.imageUrl ? '' : ' hidden'}>Remove picture</button></div>
+            <div class="hint">Shown on the course card students see. A wide picture works best; it is cut to 16:9.</div></div></div>
+        <input type="file" id="cImgFile" accept="image/*" hidden></div>
       <div class="field"><label for="cDesc">Description (optional)</label><textarea id="cDesc">${esc(c ? c.description : '')}</textarea><div class="hint">Students see this under Browse courses.</div></div>
       <label class="check"><input type="checkbox" id="cListed"${!c || c.listed ? ' checked' : ''}> Show under <b>Browse courses</b> so students can find it</label>
       <div class="field" id="cModeBox" style="margin-top:8px"><label for="cMode">Students without the join code</label><select id="cMode">
@@ -164,11 +170,31 @@
         <div class="hint">A new code stops the old one from working. Students already in the course stay in.</div></div>
         <label class="check"><input type="checkbox" id="cArch"${c.archived ? ' checked' : ''}> Archived (hidden from students)</label>` : ''}`, {
       buttons: [{ label: 'Cancel' }, { label: 'Save', primary: true, onClick: async (ov) => {
-        await api('/master/courses', { id: c && c.id, name: $('#cName', ov).value, description: $('#cDesc', ov).value, archived: c ? $('#cArch', ov).checked : false,
+        const r = await api('/master/courses', { id: c && c.id, name: $('#cName', ov).value, description: $('#cDesc', ov).value, archived: c ? $('#cArch', ov).checked : false,
           listed: $('#cListed', ov).checked, joinMode: $('#cMode', ov).value });
+        // the picture is saved with the course (a new course needs its id first)
+        if (ov.__img === 'remove') await api('/master/courses/' + r.id + '/image', { remove: true });
+        else if (ov.__img) {
+          try { await api('/master/courses/' + r.id + '/image', { image: ov.__img }); }
+          catch (e) { toast('Course saved, but the picture was not: ' + e.message, true); showCourses(); return; }
+        }
         toast('Course saved'); showCourses();
       } }],
     });
+    const ovc = $('#cImgPick').closest('.overlay') || document;
+    const showImg = (url) => {
+      $('#cImgPrev').innerHTML = App.courseCover({ name: $('#cName').value, imageUrl: url });
+      $('#cImgPick').textContent = url ? 'Change picture' : 'Add a picture';
+      $('#cImgDrop').hidden = !url;
+    };
+    $('#cImgPick').onclick = () => $('#cImgFile').click();
+    $('#cImgFile').onchange = async () => {
+      const f = $('#cImgFile').files[0]; $('#cImgFile').value = '';
+      if (!f) return;
+      try { ovc.__img = await App.shrinkImage(f, 960, 540); showImg(ovc.__img); } catch (e) { toast(e.message, true); }
+    };
+    $('#cImgDrop').onclick = () => { ovc.__img = c && c.imageUrl ? 'remove' : null; showImg(''); };
+    $('#cName').addEventListener('input', () => { if (!$('#cImgPrev img')) showImg(''); });
     const syncMode = () => { $('#cModeBox').hidden = !$('#cListed').checked; };
     $('#cListed').onchange = syncMode; syncMode();
     if (c) $('#cNewCode').onclick = async () => { if (await confirmBox('New join code', 'The current code will stop working. Continue?', 'Make new code')) { await api('/master/courses/' + c.id + '/new-code', {}); toast('New code made'); $$('.overlay').forEach((o) => o.remove()); showCourses(); } };

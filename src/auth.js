@@ -87,6 +87,11 @@ function publicUser(u) {
     mustChangePassword: !!u.must_change_password };
 }
 
+/** The address of a course's picture ('' when it has none). Needs c.id and c.image_at. */
+function courseImageUrl(c) {
+  return c && c.image_at ? '/api/auth/course-image/' + c.id + '?v=' + new Date(c.image_at).getTime() : '';
+}
+
 /** The address of a user's photo ('' when they have none). Needs u.id and u.avatar_at. */
 function avatarUrl(u) {
   return u && u.avatar_at ? '/api/auth/avatar/' + u.id + '?v=' + new Date(u.avatar_at).getTime() : '';
@@ -94,5 +99,5 @@ function avatarUrl(u) {
 
 module.exports = {
   COOKIE, hashPassword, checkPassword, passwordProblem, startSession, endSession, loadUser,
-  requireUser, requireRole, sameSiteOnly, tooManyTries, noteFailedTry, clearTries, isStaff, publicUser, avatarUrl,
+  requireUser, requireRole, sameSiteOnly, tooManyTries, noteFailedTry, clearTries, isStaff, publicUser, avatarUrl, courseImageUrl,
 };

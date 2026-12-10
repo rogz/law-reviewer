@@ -3,7 +3,7 @@ const express = require('express');
 const db = require('../db');
 const auth = require('../auth');
 const { getSettings } = require('../settings');
-const { fail, str, emailOk } = require('../util');
+const { fail, str, emailOk, parseImage, isUuid } = require('../util');
 
 const router = express.Router();
 const secure = (req) => req.secure || req.get('x-forwarded-proto') === 'https';
@@ -72,7 +72,6 @@ router.post('/profile', auth.requireUser, async (req, res) => {
 });
 
 // Profile photo. The page shrinks it to a small square JPEG first; here we only accept real JPEG, PNG or WebP images up to 300 KB.
-const IMAGE_TYPES = { 'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50, 0x4e, 0x47], 'image/webp': [0x52, 0x49, 0x46, 0x46] };
 router.post('/avatar', auth.requireUser, async (req, res) => {
   const b = req.body || {};
   if (b.remove) {
@@ -80,18 +79,21 @@ router.post('/avatar', auth.requireUser, async (req, res) => {
     await db.query('UPDATE users SET avatar_at = NULL WHERE id = $1', [req.user.id]);
     return res.json({ ok: true, avatarUrl: '' });
   }
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.image || ''));
-  if (!m) throw fail(400, 'IMAGE', 'Choose a photo (JPG, PNG or WebP).');
-  const bytes = Buffer.from(m[2], 'base64');
-  if (bytes.length > 300 * 1024) throw fail(400, 'TOO_BIG', 'That photo is too big. Choose a smaller one.');
-  if (!IMAGE_TYPES[m[1]].every((x, i) => bytes[i] === x)) throw fail(400, 'IMAGE', 'That file is not a photo. Choose a JPG, PNG or WebP image.');
+  const img = parseImage(b.image, 300);
   await db.query(`INSERT INTO avatars (user_id, mime, image) VALUES ($1, $2, $3)
-    ON CONFLICT (user_id) DO UPDATE SET mime = EXCLUDED.mime, image = EXCLUDED.image`, [req.user.id, m[1], bytes.toString('base64')]);
+    ON CONFLICT (user_id) DO UPDATE SET mime = EXCLUDED.mime, image = EXCLUDED.image`, [req.user.id, img.mime, img.base64]);
   const u = await db.one('UPDATE users SET avatar_at = now() WHERE id = $1 RETURNING id, avatar_at', [req.user.id]);
   res.json({ ok: true, avatarUrl: auth.avatarUrl(u) });
 });
 
 // Anyone signed in can see a photo (it shows next to names). The address changes with each new photo, so it can be cached.
+// Course pictures: seen by anyone signed in (Browse courses). Same caching as photos.
+router.get('/course-image/:id', auth.requireUser, async (req, res) => {
+  const a = isUuid(req.params.id) ? await db.one('SELECT mime, image FROM course_images WHERE course_id = $1', [req.params.id]) : null;
+  if (!a) throw fail(404, 'NOT_FOUND', 'No picture.');
+  res.set('Cache-Control', 'private, max-age=604800, immutable').set('X-Content-Type-Options', 'nosniff').type(a.mime).send(Buffer.from(a.image, 'base64'));
+});
+
 router.get('/avatar/:id', auth.requireUser, async (req, res) => {
   const ok = /^[0-9a-f-]{36}$/i.test(req.params.id);
   const a = ok ? await db.one('SELECT mime, image FROM avatars WHERE user_id = $1', [req.params.id]) : null;

@@ -90,6 +90,12 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   Table `join_requests` (pending / approved / declined; a declined or removed student can ask again; a student can cancel).
   Quiz master: "Asking to join" list at the top of Courses (approve / decline one, or choose several), "+N asking" on the course,
   badge on the Courses menu, dashboard "Needs your attention". The join code always works.
+  **Course picture** (Courses → Edit → "Add a picture"): cut to a 960×540 JPEG in the page, saved with the course on Save
+  (`POST /master/courses/:id/image`, up to 600 KB, JPEG/PNG/WebP checked by `util.parseImage`, table `course_images`,
+  `courses.image_at`); served at `/api/auth/course-image/:id?v=…` to signed-in users. Without one, a maroon block with the
+  course's initials. Shown on Browse courses cards, My courses and the quiz master's Courses list. **Read more** on a card
+  (descriptions over 140 characters or with line breaks; clicking the picture or the name works too) opens the whole course:
+  big picture, full description and the join button.
 - **Question bank**: CSV `QuestionID,Topic,Question,GuidedAnswer,Points` (loose header names; preview before saving; same ID updates;
   **drag and drop** onto the upload box or anywhere on the Question bank page; Excel files get "save as CSV UTF-8" help;
   **sample CSV** for other quiz masters at `/assets/sample-questions.csv`, a copy of `docs/samples/private-international-law.csv` with a BOM for Excel);

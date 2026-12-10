@@ -8,7 +8,7 @@ const quizCore = require('../quiz');
 const worker = require('../worker');
 const { getSettings, saveSettings } = require('../settings');
 const credits = require('../credits');
-const { fail, str, int, bool, isUuid, randomCode, parseCsv, toCsv, emailOk } = require('../util');
+const { fail, str, int, bool, isUuid, randomCode, parseCsv, toCsv, emailOk, parseImage } = require('../util');
 
 const router = express.Router();
 router.use(auth.requireRole('admin', 'master'));
@@ -76,7 +76,7 @@ router.get('/courses', async (req, res) => {
       (SELECT count(*)::int FROM quizzes z WHERE z.course_id = c.id AND NOT z.archived) AS quizzes,
       (SELECT count(*)::int FROM join_requests r WHERE r.course_id = c.id AND r.status = 'pending') AS requests
     FROM courses c ORDER BY c.archived, c.name`);
-  res.json({ ok: true, courses: rows.map((c) => ({ id: c.id, name: c.name, description: c.description, joinCode: c.join_code, archived: c.archived,
+  res.json({ ok: true, courses: rows.map((c) => ({ id: c.id, name: c.name, description: c.description, imageUrl: auth.courseImageUrl(c), joinCode: c.join_code, archived: c.archived,
     questions: c.questions, ready: c.ready, students: c.students, quizzes: c.quizzes, listed: c.listed, joinMode: c.join_mode, requests: c.requests })) });
 });
 
@@ -94,6 +94,21 @@ router.post('/courses', async (req, res) => {
   const c = await db.one('INSERT INTO courses (name, description, join_code, listed, join_mode) VALUES ($1, $2, $3, $4, $5) RETURNING id',
     [name, str(b.description, 2000), await uniqueJoinCode(), bool(b.listed, true), joinMode]);
   res.json({ ok: true, id: c.id });
+});
+
+// Course picture: { image: data URL } or { remove: true }. The page makes it a 960 × 540 JPEG first.
+router.post('/courses/:id/image', async (req, res) => {
+  const c = await getCourse(req.params.id);
+  if (req.body && req.body.remove) {
+    await db.query('DELETE FROM course_images WHERE course_id = $1', [c.id]);
+    await db.query('UPDATE courses SET image_at = NULL WHERE id = $1', [c.id]);
+    return res.json({ ok: true, imageUrl: '' });
+  }
+  const img = parseImage(req.body && req.body.image, 600);
+  await db.query(`INSERT INTO course_images (course_id, mime, image) VALUES ($1, $2, $3)
+    ON CONFLICT (course_id) DO UPDATE SET mime = EXCLUDED.mime, image = EXCLUDED.image`, [c.id, img.mime, img.base64]);
+  const r = await db.one('UPDATE courses SET image_at = now() WHERE id = $1 RETURNING id, image_at', [c.id]);
+  res.json({ ok: true, imageUrl: auth.courseImageUrl(r) });
 });
 
 router.post('/courses/:id/new-code', async (req, res) => {

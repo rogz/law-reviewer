@@ -353,6 +353,20 @@ function client(base) {
       await ben(`/student/courses/${course2.id}/cancel-request`, {});
       ok((await admin('/master/overview')).counts.requests === 0, 'a student can cancel a request');
       ok((await ben('/master/join-requests')).code === 'FORBIDDEN', 'students cannot see or approve requests');
+      // ── Course picture ──
+      const pic = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(300, 1)]);
+      const ci = await admin(`/master/courses/${course2.id}/image`, { image: 'data:image/png;base64,' + pic.toString('base64') });
+      ok(ci.ok && /^\/api\/auth\/course-image\//.test(ci.imageUrl), 'course picture saved');
+      cat = (await ben('/student/catalog')).courses;
+      ok(find(course2.id).imageUrl === ci.imageUrl, 'students see the picture on Browse courses');
+      const got = await ben.page(ci.imageUrl);
+      ok(got.status === 200 && got.headers.get('content-type') === 'image/png' && Buffer.from(await got.arrayBuffer()).equals(pic), 'the picture loads for a student');
+      ok((await admin(`/master/courses/${course2.id}/image`, { image: 'data:image/png;base64,' + Buffer.from('hello').toString('base64') })).code === 'IMAGE', 'a file that is not a picture is refused');
+      ok((await ben(`/master/courses/${course2.id}/image`, { remove: true })).code === 'FORBIDDEN', 'students cannot change a course picture');
+      ok((await admin('/master/courses')).courses.find((x) => x.id === course2.id).imageUrl === ci.imageUrl, 'the Courses list has the picture');
+      await admin(`/master/courses/${course2.id}/image`, { remove: true });
+      ok(!(await admin('/master/courses')).courses.find((x) => x.id === course2.id).imageUrl && (await ben.page(ci.imageUrl)).status === 404, 'picture removed');
+
       // ── Questions uploaded into the wrong course can be moved ──
       const up = await admin(`/master/courses/${course2.id}/import`, { csv: 'QuestionID,Topic,Question,GuidedAnswer,Points\nPIL-901,Torts,Q one?,A one.,10\nPIL-902,Torts,Q two?,A two.,10\nCOM-1,Sales,Q three?,A three.,10\n', save: true });
       ok(up.added === 3, 'questions uploaded into the wrong course');

@@ -17,7 +17,7 @@ router.use(auth.requireUser);
 router.get('/home', async (req, res) => {
   const uid = req.user.id;
   const courses = await db.many(
-    `SELECT c.id, c.name, c.description FROM courses c JOIN enrollments e ON e.course_id = c.id
+    `SELECT c.id, c.name, c.description, c.image_at FROM courses c JOIN enrollments e ON e.course_id = c.id
       WHERE e.user_id = $1 AND NOT c.archived ORDER BY c.name`, [uid]);
   const quizzes = await db.many(
     `SELECT q.*, c.name AS course_name,
@@ -35,7 +35,7 @@ router.get('/home', async (req, res) => {
   res.json({
     ok: true,
     wallet: await credits.wallet(req.user),
-    courses,
+    courses: courses.map(({ image_at, ...c }) => ({ ...c, imageUrl: auth.courseImageUrl({ id: c.id, image_at }) })),
     quizzes: quizzes.map((q) => ({
       ...quizCore.publicQuiz(q), used: q.used, openAttempt: q.open_attempt,
       best: quizCore.resultsVisible(q) && q.best !== null ? Number(q.best) : null,
@@ -63,14 +63,14 @@ router.post('/join', async (req, res) => {
 // ───────── Browse courses (like an online course catalog) ─────────
 
 router.get('/catalog', async (req, res) => {
-  const rows = await db.many(`SELECT c.id, c.name, c.description, c.join_mode,
+  const rows = await db.many(`SELECT c.id, c.name, c.description, c.join_mode, c.image_at,
       (SELECT count(*)::int FROM quizzes z WHERE z.course_id = c.id AND z.published AND NOT z.archived) AS quizzes,
       (SELECT count(*)::int FROM questions q WHERE q.course_id = c.id AND NOT q.archived AND q.rubric_status = 'approved') AS questions,
       (SELECT count(*)::int FROM enrollments e WHERE e.course_id = c.id) AS students,
       EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id = c.id AND e.user_id = $1) AS joined,
       (SELECT r.status FROM join_requests r WHERE r.course_id = c.id AND r.user_id = $1) AS request
     FROM courses c WHERE NOT c.archived AND c.listed ORDER BY c.name`, [req.user.id]);
-  res.json({ ok: true, courses: rows.map((c) => ({ id: c.id, name: c.name, description: c.description, joinMode: c.join_mode,
+  res.json({ ok: true, courses: rows.map((c) => ({ id: c.id, name: c.name, description: c.description, imageUrl: auth.courseImageUrl(c), joinMode: c.join_mode,
     quizzes: c.quizzes, questions: c.questions, students: c.students, status: c.joined ? 'joined' : (c.request === 'pending' || c.request === 'declined') ? c.request : 'none' })) });
 });
 
