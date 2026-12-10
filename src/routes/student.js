@@ -156,7 +156,7 @@ router.get('/quiz/:id', async (req, res) => {
   const pool = await quizCore.pool(q);
   const used = (await db.one('SELECT count(*)::int AS n FROM attempts WHERE quiz_id = $1 AND user_id = $2', [q.id, req.user.id])).n;
   const open = await db.one(`SELECT id FROM attempts WHERE quiz_id = $1 AND user_id = $2 AND status = 'IN_PROGRESS'`, [q.id, req.user.id]);
-  res.json({ ok: true, quiz: { ...quizCore.publicQuiz(q), questionCount: quizCore.plannedCount(q, pool), used, openAttempt: open ? open.id : null }, wallet: await credits.wallet(req.user), seb: await sebInfo(req, q) });
+  res.json({ ok: true, quiz: { ...quizCore.publicQuiz(q), questionCount: quizCore.plannedCount(q, pool), used, openAttempt: open ? open.id : null }, wallet: await credits.wallet(req.user), canBuy: (await payments.shop()).enabled, seb: await sebInfo(req, q) });
 });
 
 /** Safe Exam Browser for this quiz: needed?, what this browser is, and the link that opens the quiz in SEB. Staff are exempt. */

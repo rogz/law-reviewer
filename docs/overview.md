@@ -70,7 +70,9 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   `credit_log` history. Charged inside the transaction that creates the attempt (`/student/start`), so a failed start costs nothing;
   resuming costs nothing; deleting a try refunds a credit. Admin: Accounts → "Credits & passes" (add/remove with a note, history).
   Site settings: "Students need a credit or a day pass" (`requireCredits`, default on) and "How to buy" text (`buyInfo`), shown to
-  students on the dashboard ("My credits") and when they can't start. Quiz rules screen says what starting will use.
+  students on the dashboard ("My credits") and when they can't start. Quiz rules screen says what starting will use and has a
+  "Credits left" box (red at 0); with none left, that is the first reason given (before Safe Exam Browser), with a "Buy credits"
+  button when online payment is on.
 - **Buying credits online** (`src/payments.js`, owner chose PayMongo, Dec 2026; account made, documents being verified):
   PayMongo **Checkout Sessions** (`POST https://api.paymongo.com/v1/checkout_sessions`, Basic auth with the secret key, amounts in
   centavos; field names checked against PayMongo's published SDKs because their docs site is blocked from the build container).

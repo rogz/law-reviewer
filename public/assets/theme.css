@@ -175,6 +175,7 @@ img.av { object-fit: cover; }
 .statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; border-top: 3px solid var(--bar); }
 .stat b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+.stat.bad b { color: var(--bad); }
 .stat span { color: var(--muted); font-size: 12.5px; text-transform: uppercase; letter-spacing: .3px; }
 .code-box { font: 700 22px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 3px; background: var(--panel-alt); border: 1px dashed #c9a9ae; padding: 8px 14px; border-radius: 4px; display: inline-block; user-select: all; }
 .settings-h { margin: 18px 0 8px; font-size: 15px; color: var(--accent); border-bottom: 1px solid var(--line-soft); padding-bottom: 4px; }

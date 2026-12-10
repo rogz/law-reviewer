@@ -43,15 +43,15 @@
     $('#ruleFocus').innerHTML = focusRule(q.focusWarnings, q.focusAction);
     $('#ruleCopy').innerHTML = q.blockCopyPaste ? '<b>Copy and paste are turned off.</b> Type your answers yourself.' : 'You may copy and paste.';
     $('#agreeText').textContent = q.focusAction === 'record' ? 'I have read the rules.' : 'I have read the rules and I understand that leaving the quiz page counts against me.';
-    let blocked = '';
+    let blocked = '', noCredit = false;
     if (q.status === 'upcoming') blocked = 'This quiz is not open yet.' + (q.opensAt ? ' It opens ' + App.fmtDate(q.opensAt) + '.' : '');
     else if (q.status === 'closed') blocked = 'This quiz is closed.';
     else if (q.maxAttempts && q.used >= q.maxAttempts) blocked = 'You have used all your tries for this quiz.';
     else if (!q.questionCount) blocked = 'This quiz has no questions ready yet. Tell your quiz master.';
+    else if ((noCredit = w.required && !w.canStart)) blocked = 'You have no credits or day pass left, so you can\'t start this quiz yet. ' + (r.canBuy ? 'Buy credits first, then come back.' : (w.buyInfo || 'Ask your quiz master how to get more.'));
     else if (sb.required && !sb.ok) blocked = sb.inSeb
       ? 'Safe Exam Browser was found, but not with this quiz\'s settings. Quit it, then click "Open in Safe Exam Browser" on this page.'
       : 'This quiz must be taken in Safe Exam Browser: follow the steps above.';
-    else if (w.required && !w.canStart) blocked = 'You have no credits or day pass left. ' + (w.buyInfo || 'Ask your quiz master how to get more.');
     $('#ruleSeb').hidden = !sb.required;
     $('#ruleSeb').innerHTML = sb.ok ? '<b>You are in Safe Exam Browser.</b> Other apps are locked until you hand in.'
       : '<b>This quiz must be taken in Safe Exam Browser</b>, which locks your computer while you answer.';
@@ -65,7 +65,18 @@
         : w.dayPasses > 0 ? '<b>Starting this quiz starts a day pass:</b> 24 hours of quizzes from now.'
         : '<b>You need a credit or a day pass</b> to start this quiz.';
     }
-    if (blocked) { $('#rBlocked').hidden = false; $('#rBlocked').textContent = blocked; }
+    $('#rWallet').hidden = !w.required;
+    if (w.required) {
+      const passes = w.dayPasses ? ' + ' + w.dayPasses + ' day pass' + (w.dayPasses === 1 ? '' : 'es') : '';
+      $('#rCredits').textContent = w.passUntil ? 'Day pass on' : w.credits;
+      $('#rCreditsLbl').textContent = w.passUntil ? 'Until ' + App.fmtDate(w.passUntil) : 'Credit' + (w.credits === 1 ? '' : 's') + ' left' + passes;
+      $('#rWallet').classList.toggle('bad', !w.canStart);
+    }
+    if (blocked) {
+      $('#rBlocked').hidden = false;
+      $('#rBlocked').textContent = blocked;
+      if (noCredit && r.canBuy) $('#rBlocked').insertAdjacentHTML('beforeend', ' <a class="btn primary" href="/student#quizzes" style="margin-left:6px">Buy credits</a>');
+    }
     $('#agree').onchange = () => { $('#startBtn').disabled = !$('#agree').checked || !!blocked; };
     $('#startBtn').onclick = async () => {
       $('#startBtn').disabled = true;

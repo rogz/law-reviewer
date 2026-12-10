@@ -391,7 +391,17 @@ const visible = (page, sel) => page.locator(sel).isVisible();
 
       const bp = await ctx.newPage();
       bp.on('pageerror', (e) => errors.push(e.message));
-      await bp.goto('/student#quizzes');
+      // With no credits, the quiz page shows 0 credits left and a Buy credits button
+      const w0 = await get('/master/users/' + anaId + '/credits');
+      if (w0.credits || w0.dayPasses) await call('/master/users/' + anaId + '/credits', { credits: -w0.credits, dayPasses: -w0.dayPasses });
+      const payQuiz = await call('/master/quizzes', { courseId: course.id, title: 'Credit quiz', drawCount: 2, published: true });
+      await bp.goto('/quiz?id=' + payQuiz.id);
+      await bp.locator('#screen-rules').waitFor();
+      ok((await bp.textContent('#rCredits')).trim() === '0' && (await bp.textContent('#rCreditsLbl')).includes('Credits left'), 'quiz page shows "0 credits left"');
+      ok((await bp.textContent('#rBlocked')).includes('no credits') && await visible(bp, '#rBlocked a[href="/student#quizzes"]'), 'quiz page says why and shows Buy credits');
+      await bp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/no-credits.png' : '/dev/null' }).catch(() => {});
+      await bp.click('#rBlocked a');
+      await bp.waitForURL(/\/student/);
       await bp.locator('#buyBtn').waitFor();
       const before = Number((await bp.locator('#wallet .stat b').first().textContent()).trim());
       await bp.click('#buyBtn');
