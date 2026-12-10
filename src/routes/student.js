@@ -33,12 +33,19 @@ router.get('/home', async (req, res) => {
             q.title, q.release_mode, q.released, c.name AS course_name
        FROM attempts a JOIN quizzes q ON q.id = a.quiz_id JOIN courses c ON c.id = q.course_id
       WHERE a.user_id = $1 ORDER BY a.started_at DESC LIMIT 200`, [uid]);
+  const s = await getSettings();
+  // credits each quiz costs (questions it gives: its per-student number, or the whole approved bank when that is "all")
+  const counts = {};
+  for (const q of quizzes) {
+    const tc = Object.values(q.topic_counts || {}).reduce((a, n) => a + (Number(n) > 0 ? Number(n) : 0), 0);
+    counts[q.id] = tc || (Number(q.draw_count) > 0 ? Number(q.draw_count) : quizCore.plannedCount(q, await quizCore.pool(q)));
+  }
   res.json({
     ok: true,
     wallet: await credits.wallet(req.user),
     courses: courses.map(({ image_at, ...c }) => ({ ...c, imageUrl: auth.courseImageUrl({ id: c.id, image_at }) })),
     quizzes: quizzes.map((q) => ({
-      ...quizCore.publicQuiz(q), used: q.used, openAttempt: q.open_attempt,
+      ...quizCore.publicQuiz(q), used: q.used, openAttempt: q.open_attempt, cost: quizCore.creditCost(q, counts[q.id], s),
       best: quizCore.resultsVisible(q) && q.best !== null ? Number(q.best) : null,
     })),
     attempts: attempts.map((a) => {
@@ -156,7 +163,8 @@ router.get('/quiz/:id', async (req, res) => {
   const pool = await quizCore.pool(q);
   const used = (await db.one('SELECT count(*)::int AS n FROM attempts WHERE quiz_id = $1 AND user_id = $2', [q.id, req.user.id])).n;
   const open = await db.one(`SELECT id FROM attempts WHERE quiz_id = $1 AND user_id = $2 AND status = 'IN_PROGRESS'`, [q.id, req.user.id]);
-  res.json({ ok: true, quiz: { ...quizCore.publicQuiz(q), questionCount: quizCore.plannedCount(q, pool), used, openAttempt: open ? open.id : null }, wallet: await credits.wallet(req.user), canBuy: (await payments.shop()).enabled, seb: await sebInfo(req, q) });
+  const count = quizCore.plannedCount(q, pool), cost = quizCore.creditCost(q, count, await getSettings());
+  res.json({ ok: true, quiz: { ...quizCore.publicQuiz(q), questionCount: count, cost, used, openAttempt: open ? open.id : null }, wallet: await credits.wallet(req.user, cost), canBuy: (await payments.shop()).enabled, seb: await sebInfo(req, q) });
 });
 
 /** Safe Exam Browser for this quiz: needed?, what this browser is, and the link that opens the quiz in SEB. Staff are exempt. */
@@ -189,9 +197,10 @@ router.post('/start', async (req, res) => {
   if (!picked.length) throw fail(400, 'EMPTY', 'This quiz has no questions ready yet. Tell your quiz master.');
   let deadline = q.time_limit_min > 0 ? new Date(Date.now() + q.time_limit_min * 60000) : null;
   if (q.closes_at && (!deadline || new Date(q.closes_at) < deadline)) deadline = new Date(q.closes_at);
+  const cost = quizCore.creditCost(q, picked.length, await getSettings()); // settings read before the transaction
   const id = await db.tx(async (t) => {
     const a = (await t.query('INSERT INTO attempts (quiz_id, user_id, deadline) VALUES ($1, $2, $3) RETURNING id', [q.id, req.user.id, deadline])).rows[0];
-    const paidWith = await credits.charge(t, req.user, a.id, q.title);
+    const paidWith = await credits.charge(t, req.user, a.id, q.title, cost);
     await t.query('UPDATE attempts SET paid_with = $2 WHERE id = $1', [a.id, paidWith]);
     for (let i = 0; i < picked.length; i++) {
       await t.query('INSERT INTO answers (attempt_id, question_id, position, points_max) VALUES ($1, $2, $3, $4)', [a.id, picked[i].id, i + 1, picked[i].points]);

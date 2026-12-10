@@ -19,7 +19,7 @@
       : canStart ? `<a class="btn primary" href="/quiz?id=${q.id}">${q.used ? 'Take again' : 'Start'}</a>` : '';
     return `<div class="card">
       <div class="row" style="justify-content:space-between"><h3>${esc(q.title)}</h3><span class="tag ${cls}">${label}</span></div>
-      <div class="meta">${esc(q.drawCount)} question${q.drawCount === 1 ? '' : 's'} drawn at random${q.timeLimitMin ? ' · ' + q.timeLimitMin + ' min' : ' · no time limit'}</div>
+      <div class="meta">${esc(q.drawCount)} question${q.drawCount === 1 ? '' : 's'} drawn at random${q.timeLimitMin ? ' · ' + q.timeLimitMin + ' min' : ' · no time limit'}${data.wallet && data.wallet.required ? ' · <b>' + q.cost + ' credit' + (q.cost === 1 ? '' : 's') + '</b>' : ''}</div>
       ${q.status === 'upcoming' && q.opensAt ? `<div class="meta">Opens ${esc(fmtDate(q.opensAt))}</div>` : ''}
       ${q.closesAt && q.status !== 'closed' ? `<div class="meta">Closes ${esc(fmtDate(q.closesAt))}</div>` : ''}
       <div class="meta">${q.used ? 'Taken ' + q.used + '×' : 'Not taken yet'}${left !== null ? ' · ' + left + ' tr' + (left === 1 ? 'y' : 'ies') + ' left' : ''}${q.best !== null ? ' · best ' + pct(q.best) : ''}</div>
@@ -30,7 +30,7 @@
   function walletHtml(w) {
     if (!w || !w.required) return '';
     const buy = shopInfo && shopInfo.enabled ? '<button class="btn primary" id="buyBtn">Buy credits</button>' : '';
-    const bits = [`<div class="stat"><b>${w.credits}</b><span>Credit${w.credits === 1 ? '' : 's'} (1 per quiz)</span></div>`,
+    const bits = [`<div class="stat"><b>${w.credits}</b><span>Credit${w.credits === 1 ? '' : 's'} (each quiz shows its price)</span></div>`,
       `<div class="stat"><b>${w.dayPasses}</b><span>Day pass${w.dayPasses === 1 ? '' : 'es'} not used yet</span></div>`];
     if (w.passUntil) bits.unshift(`<div class="stat"><b>Day pass on</b><span>Until ${esc(fmtDate(w.passUntil))}</span></div>`);
     const help = w.canStart ? '<div class="small muted" style="margin-top:8px">A day pass gives 24 hours of quizzes. It starts when you start a quiz with no credits left.</div>'
@@ -160,7 +160,7 @@
 
   function openShop() {
     const d = dialog('Buy credits', `${shopInfo.testMode ? '<div class="note warn" style="margin-top:0">Test mode: no real money is charged.</div>' : ''}
-      <p style="margin-top:0">1 credit = 1 quiz try. A day pass = 24 hours of quizzes, starting when you start a quiz with it.</p>
+      <p style="margin-top:0">Each quiz shows how many credits it costs. A day pass = 24 hours of quizzes of any size, starting when you start a quiz with it.</p>
       ${shopColumns()}
       <p class="small muted" style="margin-bottom:0">You pay on PayMongo's secure page with GCash, Maya, QR Ph or a card, then come back here. Your credits are added by themselves.</p>`, { wide: true });
     $$('[data-buy]', d.el).forEach((b) => { b.onclick = async () => {

@@ -6,6 +6,9 @@ const DEFAULTS = {
   studentSignup: true,
   requireCredits: true,  // students need a credit (1 per quiz try) or a day pass to start a quiz
   buyInfo: '',
+  // Bigger quizzes cost more: 1 credit per this many questions or minutes, whichever comes to more (0 = don't count it)
+  creditQuestions: 5,
+  creditMinutes: 60,
   sebStrict: false,
   // Buying credits online with PayMongo (src/payments.js); needs PAYMONGO_SECRET_KEY on the server
   payOnline: false,

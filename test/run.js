@@ -289,7 +289,26 @@ function client(base) {
     await admin('/master/quizzes', { id: quiz.id, courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, maxAttempts: 0, published: true });
     const adminTry = await admin('/student/start', { quizId: quiz.id });
     ok(adminTry.ok && (await db.one('SELECT paid_with FROM attempts WHERE id = $1', [adminTry.attemptId])).paid_with === 'free', 'staff take quizzes for free');
-    await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: false, buyInfo: '' });
+    // ── Bigger quizzes cost more credits (1 per 5 questions or per hour, whichever is more) ──
+    const cc = (n, min, s = { creditQuestions: 5, creditMinutes: 60 }) => require('../src/quiz').creditCost({ time_limit_min: min }, n, s);
+    ok(cc(5, 60) === 1 && cc(3, 0) === 1 && cc(10, 60) === 2 && cc(5, 120) === 2 && cc(6, 30) === 2 && cc(10, 180) === 3 && cc(20, 0) === 4,
+      'credit price: 5 questions / 1 hour = 1, 10 questions or 2 hours = 2, and so on');
+    ok(cc(20, 0, { creditQuestions: 0, creditMinutes: 60 }) === 1 && cc(5, 150, { creditQuestions: 5, creditMinutes: 0 }) === 1, 'a 0 in Site settings leaves that out');
+    const big = await admin('/master/quizzes', { courseId: c.id, title: 'Two-hour quiz', drawCount: 3, timeLimitMin: 120, published: true });
+    await db.query('UPDATE users SET credits = 1, day_passes = 0, pass_until = NULL WHERE id = $1', [anaId]);
+    ok((await stu('/student/home')).quizzes.find((q) => q.id === big.id).cost === 2, 'the dashboard shows the 2-hour quiz costs 2 credits');
+    const bigInfo = await stu('/student/quiz/' + big.id);
+    ok(bigInfo.quiz.cost === 2 && bigInfo.wallet.canStart === false, 'with 1 credit, the quiz page says it cannot start');
+    const bigNo = await stu('/student/start', { quizId: big.id });
+    ok(bigNo.code === 'NO_CREDITS' && bigNo.error.includes('needs 2 credits'), 'starting is refused: "This quiz needs 2 credits and you have 1"');
+    await db.query('UPDATE users SET credits = 3 WHERE id = $1', [anaId]);
+    const bigTry = await stu('/student/start', { quizId: big.id });
+    ok(bigTry.ok && (await stu('/student/home')).wallet.credits === 1, 'starting it uses 2 credits');
+    ok((await admin('/master/attempts/' + bigTry.attemptId + '/delete', {})).ok && (await stu('/student/home')).wallet.credits === 3, 'deleting that try gives both credits back');
+    await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '', creditQuestions: 0, creditMinutes: 0 });
+    ok((await stu('/student/quiz/' + big.id)).quiz.cost === 1, 'Site settings can change the rule (0 and 0 = always 1 credit)');
+
+    await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: false, buyInfo: '', creditQuestions: 5, creditMinutes: 60 });
     await db.query('UPDATE users SET credits = 0 WHERE id = $1', [anaId]);
     const freeTry = await other('/student/join', { code: joinCode }) && await other('/student/start', { quizId: quiz.id });
     ok(freeTry.ok, 'credits turned off: students start for free');

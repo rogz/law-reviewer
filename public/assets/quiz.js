@@ -48,7 +48,7 @@
     else if (q.status === 'closed') blocked = 'This quiz is closed.';
     else if (q.maxAttempts && q.used >= q.maxAttempts) blocked = 'You have used all your tries for this quiz.';
     else if (!q.questionCount) blocked = 'This quiz has no questions ready yet. Tell your quiz master.';
-    else if ((noCredit = w.required && !w.canStart)) blocked = 'You have no credits or day pass left, so you can\'t start this quiz yet. ' + (r.canBuy ? 'Buy credits first, then come back.' : (w.buyInfo || 'Ask your quiz master how to get more.'));
+    else if ((noCredit = w.required && !w.canStart)) blocked = (w.credits > 0 ? 'This quiz needs ' + q.cost + ' credits and you have ' + w.credits + ', so you can\'t start it yet. ' : 'You have no credits or day pass left, so you can\'t start this quiz yet. ') + (r.canBuy ? 'Buy credits first, then come back.' : (w.buyInfo || 'Ask your quiz master how to get more.'));
     else if (sb.required && !sb.ok) blocked = sb.inSeb
       ? 'Safe Exam Browser was found, but not with this quiz\'s settings. Quit it, then click "Open in Safe Exam Browser" on this page.'
       : 'This quiz must be taken in Safe Exam Browser: follow the steps above.';
@@ -61,9 +61,9 @@
     $('#ruleCost').hidden = !w.required;
     if (w.required) {
       $('#ruleCost').innerHTML = w.passUntil ? '<b>Your day pass is on</b> until ' + esc(App.fmtDate(w.passUntil)) + ', so this quiz uses no credit.'
-        : w.credits > 0 ? '<b>Starting this quiz uses 1 credit.</b> You have ' + w.credits + '. Coming back to it later does not use another one.'
+        : w.credits >= q.cost ? '<b>Starting this quiz uses ' + q.cost + ' credit' + (q.cost === 1 ? '' : 's') + '.</b> You have ' + w.credits + '. Coming back to it later does not use more.'
         : w.dayPasses > 0 ? '<b>Starting this quiz starts a day pass:</b> 24 hours of quizzes from now.'
-        : '<b>You need a credit or a day pass</b> to start this quiz.';
+        : '<b>You need ' + q.cost + ' credit' + (q.cost === 1 ? '' : 's') + ' or a day pass</b> to start this quiz.';
     }
     $('#rWallet').hidden = !w.required;
     if (w.required) {

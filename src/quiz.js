@@ -66,6 +66,18 @@ function plannedCount(quiz, poolRows) {
   return Math.min(Number(quiz.draw_count) > 0 ? Number(quiz.draw_count) : poolRows.length, poolRows.length);
 }
 
+/**
+ * Credits a try costs: 1 per `creditQuestions` questions or per `creditMinutes` minutes of time limit, whichever is more,
+ * and at least 1. E.g. with 5 and 60: 5 questions / 1 hour = 1, 10 questions / 2 hours = 2, 6 questions = 2.
+ */
+function creditCost(quiz, count, s) {
+  const perQ = Number(s.creditQuestions) || 0, perMin = Number(s.creditMinutes) || 0;
+  let n = 1;
+  if (perQ > 0) n = Math.max(n, Math.ceil((Number(count) || 0) / perQ));
+  if (perMin > 0 && Number(quiz.time_limit_min) > 0) n = Math.max(n, Math.ceil(Number(quiz.time_limit_min) / perMin));
+  return n;
+}
+
 /** Cleans quiz settings sent by the editor. */
 function cleanQuiz(b) {
   const counts = {};
@@ -106,4 +118,4 @@ function publicQuiz(q) {
 /** Results can be seen by the student: released, or released at once. */
 const resultsVisible = (q) => q.release_mode === 'immediate' || q.released;
 
-module.exports = { windowStatus, pool, draw, plannedCount, cleanQuiz, publicQuiz, resultsVisible, normTopic, seenBy };
+module.exports = { creditCost, windowStatus, pool, draw, plannedCount, cleanQuiz, publicQuiz, resultsVisible, normTopic, seenBy };

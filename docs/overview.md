@@ -22,7 +22,7 @@ A bar-style **essay reviewer for law students** (Philippines), at **https://revi
 | Scoring | Points set per question; overall score is a **percentage**. |
 | AI | **Free models only**: Gemini, NVIDIA (build.nvidia.com), Groq, OpenRouter free models; fallback chain. Owner is fine with essays being sent to these providers. OpenCode was ruled out (it's a coding tool, not an API). |
 | Size | Fewer than 100 students. |
-| Paying | Students need **credits or a day pass** to start a quiz. The owner adds them **by hand** in Accounts after the student pays (GCash, bank, cash); no online payment. **1 credit = 1 quiz try**; a **day pass = 24 hours** of quizzes, starting when the student starts a quiz with no credits left (order: running pass → credit → new pass). Signing up, joining courses and seeing results stay **free**. Staff never pay. |
+| Paying | Students need **credits or a day pass** to start a quiz. The owner adds them **by hand** in Accounts after the student pays (GCash, bank, cash); no online payment. **1 credit = 1 quiz try of up to 5 questions / 1 hour; bigger quizzes cost more, worked out by the site** (owner's decision, Dec 2026: 1 credit per 5 questions or per 60 minutes of time limit, whichever is more, at least 1; e.g. 10 questions or 2 hours = 2; both numbers in Site settings, 0 = don't count it); a **day pass = 24 hours** of quizzes, starting when the student starts a quiz with no credits left (order: running pass → credit → new pass). Signing up, joining courses and seeing results stay **free**. Staff never pay. |
 | Admins | The owner can make other people **admin** or **quiz master** (Accounts). The main admin (ADMIN_EMAIL from set-up) can't be changed or turned off by other admins; nobody can change their own account there. |
 | Safe Exam Browser | Owner wants takers to **use SEB**: per-quiz option "Students must use Safe Exam Browser", **on by default for new quizzes**. Outside SEB (quizzes without it), switching tabs / Alt+Tab **warns** as before. Inside SEB leaving is **only recorded** (SEB blocks tabs and other apps; Exam Wizard lesson: a flickering SEB pop-up voided a student). Staff can test quizzes without SEB. |
 | Domain | review.abnjworks.com already points to the server (13.229.161.163, same as quiz.abnjworks.com). |
@@ -67,7 +67,8 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   `GET /api/auth/avatar/:id?v=<avatar_at>` serves it to signed-in users only, cached (the address changes with each new photo).
   Shown in the top bar, side menu, Accounts list and the dashboard's latest results. Admins can remove someone's photo in Accounts.
 - **Credits** (`src/credits.js`): `users.credits`, `users.day_passes`, `users.pass_until`; `attempts.paid_with` (free | credit | pass);
-  `credit_log` history. Charged inside the transaction that creates the attempt (`/student/start`), so a failed start costs nothing;
+  `credit_log` history. Price: `quiz.creditCost` (questions actually drawn + time limit); `attempts.credits_used`, given back in full
+  when a try is deleted. Dashboard quiz cards and the quiz page show the price. Charged inside the transaction that creates the attempt (`/student/start`), so a failed start costs nothing;
   resuming costs nothing; deleting a try refunds a credit. Admin: Accounts → "Credits & passes" (add/remove with a note, history).
   Site settings: "Students need a credit or a day pass" (`requireCredits`, default on) and "How to buy" text (`buyInfo`), shown to
   students on the dashboard ("My credits") and when they can't start. Quiz rules screen says what starting will use and has a

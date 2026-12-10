@@ -440,7 +440,7 @@ router.get('/attempts/:id/events', async (req, res) => {
 router.post('/attempts/:id/delete', async (req, res) => {
   if (!isUuid(req.params.id)) throw fail(404, 'NOT_FOUND', 'Not found.');
   await db.tx(async (t) => {
-    const a = (await t.query('DELETE FROM attempts WHERE id = $1 RETURNING user_id, paid_with', [req.params.id])).rows[0];
+    const a = (await t.query('DELETE FROM attempts WHERE id = $1 RETURNING user_id, paid_with, credits_used', [req.params.id])).rows[0];
     if (a) await credits.refund(t, a);
   });
   res.json({ ok: true });
@@ -666,13 +666,15 @@ router.post('/users/:id/credits', adminOnly, async (req, res) => {
 router.get('/settings', adminOnly, async (req, res) => {
   const s = await getSettings();
   res.json({ ok: true, settings: { siteName: s.siteName, studentSignup: s.studentSignup, requireCredits: s.requireCredits, buyInfo: s.buyInfo, sebStrict: s.sebStrict,
-    payOnline: !!s.payOnline, packages: payments.cleanPackages(s.packages), payMethods: s.payMethods } });
+    creditQuestions: s.creditQuestions, creditMinutes: s.creditMinutes, payOnline: !!s.payOnline, packages: payments.cleanPackages(s.packages), payMethods: s.payMethods } });
 });
 
 router.post('/settings', adminOnly, async (req, res) => {
   const b = req.body || {};
   const patch = { siteName: str(b.siteName, 80) || 'Law Reviewer', studentSignup: bool(b.studentSignup, true),
     requireCredits: bool(b.requireCredits, true), buyInfo: str(b.buyInfo, 600), sebStrict: bool(b.sebStrict, false) };
+  if (b.creditQuestions !== undefined) patch.creditQuestions = int(b.creditQuestions, 5, 0, 500);
+  if (b.creditMinutes !== undefined) patch.creditMinutes = int(b.creditMinutes, 60, 0, 1440);
   // online payment: only changed when the page sends it
   if (b.payOnline !== undefined) patch.payOnline = bool(b.payOnline, false);
   if (b.packages !== undefined) patch.packages = payments.cleanPackages(b.packages);

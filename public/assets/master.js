@@ -810,7 +810,12 @@
       <label class="check"><input type="checkbox" id="sSignup"${s.studentSignup ? ' checked' : ''}> Students can create their own accounts</label>
       <h3 class="settings-h" style="margin-top:18px">Credits and day passes</h3>
       <label class="check"><input type="checkbox" id="sCredits"${s.requireCredits ? ' checked' : ''}> Students need a credit or a day pass to take a quiz</label>
-      <div class="hint" style="margin-bottom:10px">1 credit = 1 quiz try. A day pass = 24 hours of quizzes. You add them in Accounts after the student pays you. Quiz masters and admins never need them.</div>
+      <div class="hint" style="margin-bottom:10px">A day pass = 24 hours of quizzes of any size. You add credits and passes in Accounts after the student pays you, or students buy them online. Quiz masters and admins never need them.</div>
+      <div class="row" style="gap:12px;align-items:flex-end;margin-bottom:4px">
+        <div class="field" style="margin:0"><label for="sCrQ">1 credit for every … questions</label><input type="number" id="sCrQ" min="0" max="500" value="${esc(s.creditQuestions)}" style="width:110px"></div>
+        <div class="field" style="margin:0"><label for="sCrM">or every … minutes</label><input type="number" id="sCrM" min="0" max="1440" value="${esc(s.creditMinutes)}" style="width:110px"></div>
+      </div>
+      <div class="hint" style="margin-bottom:10px">Whichever comes to more, and always at least 1. With 5 and 60: a 5-question or 1-hour quiz costs 1 credit, a 10-question or 2-hour quiz costs 2, a 6-question quiz costs 2. Put 0 to not count questions (or minutes).</div>
       <div class="field"><label for="sBuy">How to buy (shown to students)</label><textarea id="sBuy" rows="4" maxlength="600" placeholder="e.g. Send ₱20 per credit or ₱100 per day pass to GCash 09XX XXX XXXX, then message the reference number to …">${esc(s.buyInfo || '')}</textarea></div>
       <h3 class="settings-h" style="margin-top:18px">Buying credits online (PayMongo)</h3>
       ${modeNote}
@@ -850,7 +855,7 @@
       if (bad) { toast(`"${bad.name}": give it credits or day passes, and a price of at least ₱20.`, true); return; }
       try {
         await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked, requireCredits: $('#sCredits').checked, buyInfo: $('#sBuy').value, sebStrict: $('#sSebStrict').checked,
-          payOnline: $('#sPay').checked, packages, payMethods: $$('[data-pm]:checked').map((x) => x.dataset.pm) });
+          creditQuestions: $('#sCrQ').value, creditMinutes: $('#sCrM').value, payOnline: $('#sPay').checked, packages, payMethods: $$('[data-pm]:checked').map((x) => x.dataset.pm) });
         toast('Saved');
       } catch (e) { toast(e.message, true); }
     };

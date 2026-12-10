@@ -212,3 +212,6 @@ CREATE TABLE IF NOT EXISTS avatars (
   mime    text NOT NULL,
   image   text NOT NULL
 );
+
+-- How many credits a try used (bigger quizzes cost more); empty on older tries = 1
+ALTER TABLE attempts ADD COLUMN IF NOT EXISTS credits_used integer;
