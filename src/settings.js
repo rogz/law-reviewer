@@ -6,7 +6,15 @@ const DEFAULTS = {
   studentSignup: true,
   requireCredits: true,  // students need a credit (1 per quiz try) or a day pass to start a quiz
   buyInfo: '',
-  sebStrict: false,      // Safe Exam Browser: accept it only with this site's exact settings (Config Key match)           // shown to students: how to buy credits or a day pass (e.g. GCash number and prices)
+  sebStrict: false,
+  // Buying credits online with PayMongo (src/payments.js); needs PAYMONGO_SECRET_KEY on the server
+  payOnline: false,
+  packages: [
+    { id: 'c1', name: '1 credit', credits: 1, dayPasses: 0, price: 50 },
+    { id: 'c5', name: '5 credits', credits: 5, dayPasses: 0, price: 200 },
+    { id: 'd1', name: '1 day pass (24 hours of quizzes)', credits: 0, dayPasses: 1, price: 100 },
+  ],
+  payMethods: ['qrph', 'gcash', 'paymaya', 'card'],      // Safe Exam Browser: accept it only with this site's exact settings (Config Key match)           // shown to students: how to buy credits or a day pass (e.g. GCash number and prices)
   // AI providers, tried in this order; the next one is used when one fails or hits its free limit
   aiOrder: ['gemini', 'nvidia', 'groq', 'openrouter'],
   aiModels: {},          // provider → model name; empty = the default in src/ai.js

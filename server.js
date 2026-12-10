@@ -152,6 +152,7 @@ async function main() {
   const host = process.env.HOST || undefined;
   createApp().listen(port, host, () => console.log(`Law Reviewer running on http://${host || 'localhost'}:${port} (database: ${db.kind})`));
   await require('./src/worker').start();
+  require('./src/payments').start();
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

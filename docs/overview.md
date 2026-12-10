@@ -71,6 +71,17 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   resuming costs nothing; deleting a try refunds a credit. Admin: Accounts → "Credits & passes" (add/remove with a note, history).
   Site settings: "Students need a credit or a day pass" (`requireCredits`, default on) and "How to buy" text (`buyInfo`), shown to
   students on the dashboard ("My credits") and when they can't start. Quiz rules screen says what starting will use.
+- **Buying credits online** (`src/payments.js`, owner chose PayMongo, Dec 2026; account made, documents being verified):
+  PayMongo **Checkout Sessions** (`POST https://api.paymongo.com/v1/checkout_sessions`, Basic auth with the secret key, amounts in
+  centavos; field names checked against PayMongo's published SDKs because their docs site is blocked from the build container).
+  Student: "Buy credits" on the credits panel → choices → PayMongo's page (GCash, Maya, QR Ph, cards…) → back to
+  `/student?paid=<id>`, where the page asks `GET /student/payments/:id` until it is paid. **No webhook**: `payments.settle` asks
+  PayMongo (`GET /checkout_sessions/:id`, a `payments[]` entry with status `paid`) on return and every minute in the background
+  (`payments.start`, pending ones; expired after 24 h or when the session is inactive). Credits / day passes are added in one
+  transaction by the check that moves it from pending to paid, so never twice; `credit_log` note "Bought online: … (₱…, LR-…)".
+  Table `payments`. Site settings: on/off (`payOnline`, default off), the choices (`packages`: name, credits, day passes, price ≥ ₱20)
+  and ways to pay (`payMethods`: qrph, gcash, paymaya, card, grab_pay, dob), plus the list of payments (Check now for waiting ones).
+  Key: `PAYMONGO_SECRET_KEY` in the server's `.env` only (sk_test_… = test mode, sk_live_… = real money); the settings page shows which.
 - **Safe Exam Browser** (`src/seb.js`, ported from Exam Wizard's `src/seb.js` with its fixes, commits 54a8e72 and 8c68a1c there):
   `/seb/<quizId>.seb` = plain XML settings (start page `/quiz?id=…`, quit page `/seb-quit`, `browserWindowWebView: 3` so SEB for Mac
   uses the modern engine, not the deprecated classic WebView). The quiz page offers a `sebs://…/seb/<id>.seb` link and install steps.

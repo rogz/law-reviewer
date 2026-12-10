@@ -6,6 +6,7 @@ const ai = require('../ai');
 const grading = require('../grading');
 const quizCore = require('../quiz');
 const worker = require('../worker');
+const payments = require('../payments');
 const { getSettings, saveSettings } = require('../settings');
 const credits = require('../credits');
 const { fail, str, int, bool, isUuid, randomCode, parseCsv, toCsv, emailOk, parseImage } = require('../util');
@@ -664,14 +665,37 @@ router.post('/users/:id/credits', adminOnly, async (req, res) => {
 
 router.get('/settings', adminOnly, async (req, res) => {
   const s = await getSettings();
-  res.json({ ok: true, settings: { siteName: s.siteName, studentSignup: s.studentSignup, requireCredits: s.requireCredits, buyInfo: s.buyInfo, sebStrict: s.sebStrict } });
+  res.json({ ok: true, settings: { siteName: s.siteName, studentSignup: s.studentSignup, requireCredits: s.requireCredits, buyInfo: s.buyInfo, sebStrict: s.sebStrict,
+    payOnline: !!s.payOnline, packages: payments.cleanPackages(s.packages), payMethods: s.payMethods } });
 });
 
 router.post('/settings', adminOnly, async (req, res) => {
   const b = req.body || {};
-  await saveSettings({ siteName: str(b.siteName, 80) || 'Law Reviewer', studentSignup: bool(b.studentSignup, true),
-    requireCredits: bool(b.requireCredits, true), buyInfo: str(b.buyInfo, 600), sebStrict: bool(b.sebStrict, false) });
+  const patch = { siteName: str(b.siteName, 80) || 'Law Reviewer', studentSignup: bool(b.studentSignup, true),
+    requireCredits: bool(b.requireCredits, true), buyInfo: str(b.buyInfo, 600), sebStrict: bool(b.sebStrict, false) };
+  // online payment: only changed when the page sends it
+  if (b.payOnline !== undefined) patch.payOnline = bool(b.payOnline, false);
+  if (b.packages !== undefined) patch.packages = payments.cleanPackages(b.packages);
+  if (b.payMethods !== undefined) patch.payMethods = (Array.isArray(b.payMethods) ? b.payMethods : []).filter((x) => payments.METHODS[x]);
+  if (patch.payMethods && !patch.payMethods.length) throw fail(400, 'METHODS', 'Choose at least one way to pay.');
+  await saveSettings(patch);
   res.json({ ok: true });
+});
+
+// Online payment: the PayMongo key's mode and the latest purchases
+router.get('/payments', adminOnly, async (req, res) => {
+  const rows = await db.many(`SELECT p.*, u.name, u.email FROM payments p JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC LIMIT 100`);
+  const total = await db.one(`SELECT coalesce(sum(amount), 0)::int AS paid, count(*)::int AS n FROM payments WHERE status = 'paid' AND live = $1`, [payments.mode() === 'live']);
+  res.json({ ok: true, mode: payments.mode(), methods: payments.METHODS, totalPaid: total.paid / 100, paidCount: total.n,
+    payments: rows.map((p) => ({ ...payments.publicPayment(p), name: p.name, email: p.email })) });
+});
+
+// Ask PayMongo again about a payment still waiting
+router.post('/payments/:id/check', adminOnly, async (req, res) => {
+  if (!isUuid(req.params.id)) throw fail(404, 'NOT_FOUND', 'Not found.');
+  const p = await payments.settle(req.params.id);
+  if (!p) throw fail(404, 'NOT_FOUND', 'Not found.');
+  res.json({ ok: true, payment: payments.publicPayment(p) });
 });
 
 module.exports = router;

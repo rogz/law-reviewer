@@ -362,6 +362,55 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await sp.close();
     await mp.close();
 
+    // ── Buying credits online (PayMongo stood in for by a fake) ──
+    {
+      const realFetch = global.fetch;
+      const pm = { paid: false, id: null };
+      global.fetch = async (url, opts) => {
+        const u = String(url);
+        if (!u.startsWith('https://api.paymongo.com/')) return realFetch(url, opts);
+        const json = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        if (opts && opts.method === 'POST') {
+          pm.returnUrl = JSON.parse(opts.body).data.attributes.success_url;
+          return json({ data: { id: 'cs_b1', attributes: { checkout_url: BASE + '/assets/logo.svg?fake-paymongo', livemode: false } } });
+        }
+        return json({ data: { id: 'cs_b1', attributes: { status: 'active', payments: pm.paid ? [{ id: 'pay_b1', attributes: { status: 'paid', amount: 20000, source: { type: 'gcash' } } }] : [] } } });
+      };
+      process.env.PAYMONGO_SECRET_KEY = 'sk_test_fake';
+      const ap = await adminCtx.newPage();
+      ap.on('pageerror', (e) => errors.push(e.message));
+      await ap.goto('/master#settings');
+      await ap.locator('#sPay').waitFor();
+      ok((await ap.textContent('.note.info')).includes('Test mode'), 'Site settings say PayMongo is in test mode');
+      await ap.check('#sPay');
+      await ap.locator('#pkTable .pk-price').nth(1).fill('200');
+      await ap.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/pay-settings.png' : '/dev/null', fullPage: true }).catch(() => {});
+      await ap.click('#sSave');
+      await ap.waitForFunction(() => /Saved/.test(document.body.textContent));
+      ok(true, 'online payment turned on with prices');
+
+      const bp = await ctx.newPage();
+      bp.on('pageerror', (e) => errors.push(e.message));
+      await bp.goto('/student#quizzes');
+      await bp.locator('#buyBtn').waitFor();
+      const before = Number((await bp.locator('#wallet .stat b').first().textContent()).trim());
+      await bp.click('#buyBtn');
+      await bp.locator('.shop [data-buy]').first().waitFor();
+      ok((await bp.textContent('.shop')).includes('₱200'), 'Buy credits shows the choices and prices');
+      await bp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/shop.png' : '/dev/null' }).catch(() => {});
+      await Promise.all([bp.waitForURL(/fake-paymongo/), bp.locator('.shop [data-buy]', { hasText: '5 credits' }).click()]);
+      ok(true, 'choosing one goes to PayMongo\'s page');
+      pm.paid = true;
+      await bp.goto(pm.returnUrl);
+      await bp.locator('.dialog h2', { hasText: 'Payment received' }).waitFor({ timeout: 15000 });
+      ok((await bp.textContent('.dialog')).includes('5 credits'), 'back from PayMongo: "Payment received, 5 credits added"');
+      await bp.click('.dialog .ft button:has-text("OK")');
+      ok(Number((await bp.locator('#wallet .stat b').first().textContent()).trim()) === before + 5, 'the credits show right away');
+      await bp.close(); await ap.close();
+      global.fetch = realFetch;
+      delete process.env.PAYMONGO_SECRET_KEY;
+    }
+
     ok(errors.length === 0, 'no script errors on the pages' + (errors.length ? ': ' + errors.join(' | ') : ''));
   } catch (e) {
     console.error(e);

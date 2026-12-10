@@ -157,6 +157,25 @@ CREATE TABLE IF NOT EXISTS credit_log (
 );
 CREATE INDEX IF NOT EXISTS credit_log_user ON credit_log (user_id, at);
 
+-- Credits bought online (src/payments.js). package = what was bought, as offered then; amount in centavos.
+CREATE TABLE IF NOT EXISTS payments (
+  id          uuid PRIMARY KEY,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  package     jsonb NOT NULL,
+  amount      integer NOT NULL,
+  reference   text NOT NULL,
+  checkout_id text NOT NULL UNIQUE,
+  status      text NOT NULL DEFAULT 'pending',
+  live        boolean NOT NULL DEFAULT false,
+  method      text,
+  paymongo_payment_id text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  checked_at  timestamptz,
+  paid_at     timestamptz
+);
+CREATE INDEX IF NOT EXISTS payments_user ON payments (user_id, created_at);
+CREATE INDEX IF NOT EXISTS payments_pending ON payments (status, created_at);
+
 -- Quizzes that must be taken in Safe Exam Browser (see src/seb.js)
 ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS require_seb boolean NOT NULL DEFAULT false;
 

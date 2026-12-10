@@ -6,6 +6,7 @@ const quizCore = require('../quiz');
 const worker = require('../worker');
 const credits = require('../credits');
 const seb = require('../seb');
+const payments = require('../payments');
 const { getSettings } = require('../settings');
 const { fail, str, isUuid, cleanCode } = require('../util');
 
@@ -58,6 +59,29 @@ router.post('/join', async (req, res) => {
   await db.query('INSERT INTO enrollments (course_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [c.id, req.user.id]);
   await db.query('DELETE FROM join_requests WHERE course_id = $1 AND user_id = $2', [c.id, req.user.id]);
   res.json({ ok: true, course: c });
+});
+
+// ───────── Buying credits online (PayMongo) ─────────
+
+router.get('/shop', async (req, res) => {
+  const sh = await payments.shop();
+  const mine = await db.many(`SELECT * FROM payments WHERE user_id = $1 ORDER BY created_at DESC LIMIT 10`, [req.user.id]);
+  res.json({ ok: true, enabled: sh.enabled, testMode: sh.testMode, packages: sh.enabled ? sh.packages : [], payments: mine.map(payments.publicPayment) });
+});
+
+router.post('/buy', async (req, res) => {
+  const r = await payments.startCheckout(req.user, String((req.body && req.body.packageId) || ''), seb.baseUrl(req));
+  res.json({ ok: true, ...r });
+});
+
+// After PayMongo sends the student back: has it been paid? (adds the credits the first time it is)
+router.get('/payments/:id', async (req, res) => {
+  if (!isUuid(req.params.id)) throw fail(404, 'NOT_FOUND', 'Not found.');
+  const p = await db.one('SELECT * FROM payments WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+  if (!p) throw fail(404, 'NOT_FOUND', 'Payment not found.');
+  let now = p;
+  try { now = await payments.settle(p.id); } catch (e) { /* PayMongo busy: the page asks again */ }
+  res.json({ ok: true, payment: payments.publicPayment(now), wallet: await credits.wallet(req.user) });
 });
 
 // ───────── Browse courses (like an online course catalog) ─────────

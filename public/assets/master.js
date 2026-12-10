@@ -793,7 +793,18 @@
   }
 
   async function showSettings() {
-    const s = (await api('/master/settings')).settings;
+    const [s, pay] = await Promise.all([api('/master/settings').then((r) => r.settings), api('/master/payments')]);
+    const peso = (n) => '₱' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    const modeNote = {
+      none: '<div class="note warn">Not connected yet. Put your PayMongo <b>secret key</b> on the server (see the steps below), then come back here.</div>',
+      test: '<div class="note info"><b>Test mode</b> (key starts with sk_test_): no real money moves. Use it to try the whole purchase yourself. Switch to the live key once PayMongo approves your account.</div>',
+      live: '<div class="note ok"><b>Live</b>: students pay real money, and it goes to your PayMongo account.</div>',
+      unknown: '<div class="note bad">The key on the server does not look like a PayMongo secret key (it should start with sk_test_ or sk_live_).</div>',
+    }[pay.mode];
+    const pkgRow = (p) => `<tr class="pkg"><td><input type="text" class="pk-name" value="${esc(p.name)}" placeholder="e.g. 5 credits"></td>
+      <td><input type="number" class="pk-cr" min="0" value="${esc(p.credits)}" style="width:80px"></td><td><input type="number" class="pk-dp" min="0" value="${esc(p.dayPasses)}" style="width:80px"></td>
+      <td><input type="number" class="pk-price" min="20" step="1" value="${esc(p.price)}" style="width:100px"></td><td><button type="button" class="btn small pk-del" aria-label="Remove">×</button></td></tr>`;
+    const status = (p) => ({ paid: '<span class="tag ok">Paid</span>', pending: '<span class="tag warn">Waiting</span>', expired: '<span class="tag grey">Not paid</span>' }[p.status] || esc(p.status));
     main().innerHTML = `<div class="panel"><div class="hd"><h2>Site settings</h2></div><div class="bd" style="max-width:560px">
       <div class="field"><label for="sName">Site name</label><input type="text" id="sName" value="${esc(s.siteName)}"></div>
       <label class="check"><input type="checkbox" id="sSignup"${s.studentSignup ? ' checked' : ''}> Students can create their own accounts</label>
@@ -801,13 +812,47 @@
       <label class="check"><input type="checkbox" id="sCredits"${s.requireCredits ? ' checked' : ''}> Students need a credit or a day pass to take a quiz</label>
       <div class="hint" style="margin-bottom:10px">1 credit = 1 quiz try. A day pass = 24 hours of quizzes. You add them in Accounts after the student pays you. Quiz masters and admins never need them.</div>
       <div class="field"><label for="sBuy">How to buy (shown to students)</label><textarea id="sBuy" rows="4" maxlength="600" placeholder="e.g. Send ₱20 per credit or ₱100 per day pass to GCash 09XX XXX XXXX, then message the reference number to …">${esc(s.buyInfo || '')}</textarea></div>
+      <h3 class="settings-h" style="margin-top:18px">Buying credits online (PayMongo)</h3>
+      ${modeNote}
+      <label class="check"><input type="checkbox" id="sPay"${s.payOnline ? ' checked' : ''}> Let students buy credits and day passes online</label>
+      <div class="hint">Students get a <b>Buy credits</b> button. They pay on PayMongo's page, and the credits are added by themselves within a minute. You can still add credits by hand in Accounts.</div>
+      <label style="margin-top:12px">What students can buy</label>
+      <table class="list" id="pkTable"><thead><tr><th>Name shown</th><th>Credits</th><th>Day passes</th><th>Price (₱)</th><th></th></tr></thead><tbody>${(s.packages || []).map(pkgRow).join('')}</tbody></table>
+      <button type="button" class="btn small" id="pkAdd" style="margin-top:6px">+ Add a choice</button>
+      <div class="hint">The price is what the student pays. PayMongo takes its fee from it (about 1.3–3% plus VAT, depending on how they pay). The smallest price PayMongo allows is ₱20.</div>
+      <label style="margin-top:12px">Ways to pay</label>
+      <div class="pay-methods">${Object.entries(pay.methods).map(([k, label]) => `<label class="check"><input type="checkbox" data-pm="${k}"${(s.payMethods || []).includes(k) ? ' checked' : ''}> ${esc(label)}</label>`).join('')}</div>
+      <div class="hint">Only tick the ones your PayMongo account has turned on (PayMongo dashboard → Settings → Payment methods).</div>
+      <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">How to connect PayMongo</summary><ol class="small" style="margin:8px 0 0;padding-left:20px">
+        <li>In the PayMongo dashboard open <b>Developers</b> and copy the <b>Secret key</b> (sk_test_… while testing, sk_live_… once approved). Never share it in chat or email.</li>
+        <li>On the server, open <b>~/law-reviewer/.env</b> and add a line: <code>PAYMONGO_SECRET_KEY=</code> followed by the key.</li>
+        <li>Restart the site (or push any update), then reload this page: the box above says <b>Test mode</b> or <b>Live</b>.</li></ol></details>
       <h3 class="settings-h" style="margin-top:18px">Safe Exam Browser</h3>
       <label class="check"><input type="checkbox" id="sSebStrict"${s.sebStrict ? ' checked' : ''}> Accept Safe Exam Browser only with this site's exact settings</label>
       <div class="hint">Leave this off until a student has opened <a href="/seb-check" target="_blank">the test page</a> in Safe Exam Browser and seen "with this site's settings". Off: any Safe Exam Browser is accepted.</div>
-      <button class="btn primary" id="sSave" style="margin-top:10px">Save</button></div></div>`;
+      <button class="btn primary" id="sSave" style="margin-top:10px">Save</button></div></div>
+      <div class="panel"><div class="hd"><h2>Online payments</h2><span class="small muted">${pay.paidCount ? `${pay.paidCount} paid · ${peso(pay.totalPaid)}${pay.mode === 'test' ? ' (test)' : ''}` : ''}</span></div>
+      ${pay.payments.length ? `<div class="tablewrap"><table class="list"><thead><tr><th>When</th><th>Student</th><th>Bought</th><th>Amount</th><th>Status</th><th>Reference</th><th></th></tr></thead><tbody>
+      ${pay.payments.map((p) => `<tr><td class="small nowrap">${esc(fmtDate(p.createdAt))}</td><td>${esc(p.name)}<div class="small muted">${esc(p.email)}</div></td><td>${esc(p.credits ? p.credits + ' credit' + (p.credits === 1 ? '' : 's') : '')}${p.credits && p.dayPasses ? ' + ' : ''}${esc(p.dayPasses ? p.dayPasses + ' day pass' + (p.dayPasses === 1 ? '' : 'es') : '')}</td>
+        <td class="num">${peso(p.amount)}${p.live ? '' : ' <span class="tag grey">test</span>'}</td><td>${status(p)}${p.method ? `<div class="small muted">${esc(p.method)}</div>` : ''}</td><td class="small">${esc(p.reference)}</td>
+        <td>${p.status === 'pending' ? `<button class="btn small" data-pcheck="${p.id}">Check now</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        : '<div class="bd empty">No online payments yet.</div>'}</div>`;
+    const wirePk = () => { $$('.pk-del').forEach((b) => { b.onclick = () => b.closest('tr').remove(); }); };
+    wirePk();
+    $('#pkAdd').onclick = () => { $('#pkTable tbody').insertAdjacentHTML('beforeend', pkgRow({ name: '', credits: 1, dayPasses: 0, price: 50 })); wirePk(); };
+    $$('[data-pcheck]').forEach((b) => { b.onclick = async () => {
+      try { const r = await api('/master/payments/' + b.dataset.pcheck + '/check', {}); toast(r.payment.status === 'paid' ? 'Paid: credits added' : r.payment.status === 'expired' ? 'Not paid (expired)' : 'Still waiting for payment'); showSettings(); } catch (e) { toast(e.message, true); }
+    }; });
     $('#sSave').onclick = async () => {
-      await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked, requireCredits: $('#sCredits').checked, buyInfo: $('#sBuy').value, sebStrict: $('#sSebStrict').checked });
-      toast('Saved');
+      const packages = $$('#pkTable tr.pkg').map((tr, i) => ({ id: 'p' + (i + 1), name: $('.pk-name', tr).value, credits: $('.pk-cr', tr).value, dayPasses: $('.pk-dp', tr).value, price: $('.pk-price', tr).value }))
+        .filter((p) => p.name.trim());
+      const bad = packages.find((p) => Number(p.price) < 20 || (!Number(p.credits) && !Number(p.dayPasses)));
+      if (bad) { toast(`"${bad.name}": give it credits or day passes, and a price of at least ₱20.`, true); return; }
+      try {
+        await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked, requireCredits: $('#sCredits').checked, buyInfo: $('#sBuy').value, sebStrict: $('#sSebStrict').checked,
+          payOnline: $('#sPay').checked, packages, payMethods: $$('[data-pm]:checked').map((x) => x.dataset.pm) });
+        toast('Saved');
+      } catch (e) { toast(e.message, true); }
     };
   }
 

@@ -30,6 +30,12 @@ Answers with fewer than 3 words get 0 without asking the AI.
 
 At least one key is needed; two or more give a fallback. They are tried in the order set in **Quiz master → AI grading**, where you can also change the model names and test each key. When a provider fails or hits its free limit, the next one grades the answer; when all fail, the answer is tried again after 1, 3, 10, 30, 60 and 180 minutes, then waits in the review queue.
 
+### Buying credits online (PayMongo)
+
+Put `PAYMONGO_SECRET_KEY=sk_test_…` (testing) or `sk_live_…` (real payments) in `~/law-reviewer/.env` on the server and restart
+(`sudo systemctl restart law-reviewer`). Then turn it on and set the prices in **Site settings → Buying credits online**. Credits are added by
+themselves once PayMongo shows the payment as paid (checked when the student comes back, and every minute). No webhook is needed.
+
 ## Question bank CSV
 
 First row: `QuestionID,Topic,Question,GuidedAnswer,Points`. A ready-made sample is on the site at `/assets/sample-questions.csv` (also a **Download sample CSV** button in Upload questions). You can drag the file onto the Question bank page. Save as **CSV UTF-8**. Uploading a row with an existing QuestionID updates that question. Examples: [`docs/samples/`](docs/samples/).

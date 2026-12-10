@@ -4,6 +4,7 @@ process.env.ADMIN_EMAIL = 'admin@test.local';
 process.env.ADMIN_PASSWORD = 'admin-pass-1';
 ['GEMINI_API_KEY', 'NVIDIA_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY'].forEach((k) => { delete process.env[k]; });
 const db = require('../src/db');
+const payments = require('../src/payments');
 const ai = require('../src/ai');
 const grading = require('../src/grading');
 const worker = require('../src/worker');
@@ -417,6 +418,83 @@ function client(base) {
       ok((await admin(`/master/courses/${course2.id}/questions`)).questions.map((q) => q.qcode).join() === 'COM-1', 'the rest stay in their course');
       ok((await ben('/master/questions/move', { ids: [], courseId: c.id })).code === 'FORBIDDEN', 'students cannot move questions');
       for (const id of [course2.id, hidden.id, openC.id]) await admin('/master/courses', { id, name: 'x', archived: true });
+    }
+
+    // ── Buying credits online (PayMongo, stood in for by a fake) ──
+    {
+      const realFetch = global.fetch;
+      const pm = { sessions: {}, calls: [] };
+      global.fetch = async (url, opts) => {
+        const u = String(url);
+        if (!u.startsWith('https://api.paymongo.com/')) return realFetch(url, opts);
+        pm.calls.push({ url: u, method: (opts && opts.method) || 'GET', auth: opts.headers.Authorization, body: opts.body ? JSON.parse(opts.body) : null });
+        const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+        if (pm.down) return json(401, { errors: [{ code: 'unauthorized', detail: 'API key is invalid' }] });
+        if (u.endsWith('/v1/checkout_sessions') && opts.method === 'POST') {
+          const id = 'cs_' + (Object.keys(pm.sessions).length + 1);
+          pm.sessions[id] = { paid: false, inactive: false, amount: JSON.parse(opts.body).data.attributes.line_items[0].amount };
+          return json(200, { data: { id, type: 'checkout_session', attributes: { checkout_url: 'https://checkout.paymongo.com/' + id, livemode: false, status: 'active' } } });
+        }
+        const m = /\/v1\/checkout_sessions\/(cs_\d+)$/.exec(u);
+        if (m) {
+          const ss = pm.sessions[m[1]];
+          return json(200, { data: { id: m[1], attributes: { status: ss.inactive ? 'inactive' : 'active',
+            payments: ss.paid ? [{ id: 'pay_' + m[1], type: 'payment', attributes: { status: 'paid', amount: ss.amount, source: { type: 'gcash' } } }] : [] } } });
+        }
+        return json(404, { errors: [{ detail: 'not found' }] });
+      };
+      try {
+        const buyer = client(BASE);
+        const acc = await admin('/master/users', { name: 'Dina Buyer', email: 'dina@test.local', role: 'student' });
+        await buyer('/auth/login', { email: 'dina@test.local', password: acc.tempPassword });
+        await buyer('/auth/password', { current: acc.tempPassword, password: 'student-pass' });
+        delete process.env.PAYMONGO_SECRET_KEY;
+        await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '', payOnline: true,
+          packages: [{ name: '5 credits', credits: 5, dayPasses: 0, price: 200 }, { name: 'Too cheap', credits: 1, price: 5 }], payMethods: ['gcash', 'qrph', 'bogus'] });
+        ok(!(await buyer('/student/shop')).enabled, 'no PayMongo key on the server: no Buy button');
+        process.env.PAYMONGO_SECRET_KEY = 'sk_test_fake';
+        let sh = await buyer('/student/shop');
+        ok(sh.enabled && sh.testMode && sh.packages.length === 1 && sh.packages[0].price === 200, 'shop on (test mode); a price under ₱20 is dropped');
+        const set = (await admin('/master/settings')).settings;
+        ok(set.payMethods.join() === 'gcash,qrph', 'only known ways to pay are kept');
+        ok((await buyer('/student/buy', { packageId: 'nope' })).code === 'NO_PACKAGE', 'an unknown choice is refused');
+        const before = (await db.one(`SELECT credits FROM users WHERE email = 'dina@test.local'`)).credits;
+        const b1 = await buyer('/student/buy', { packageId: sh.packages[0].id });
+        const sent = pm.calls.find((x) => x.method === 'POST');
+        ok(b1.ok && b1.checkoutUrl === 'https://checkout.paymongo.com/cs_1', 'Buy: the student is sent to PayMongo\'s page');
+        ok(sent.auth === 'Basic ' + Buffer.from('sk_test_fake:').toString('base64') && sent.body.data.attributes.line_items[0].amount === 20000
+          && sent.body.data.attributes.payment_method_types.join() === 'gcash,qrph' && sent.body.data.attributes.success_url.endsWith('/student?paid=' + b1.paymentId + '#credits'),
+          'PayMongo gets the key, ₱200.00 in centavos, the chosen ways to pay and the page to come back to');
+        let chk = await buyer('/student/payments/' + b1.paymentId);
+        ok(chk.payment.status === 'pending' && (await db.one(`SELECT credits FROM users WHERE email = 'dina@test.local'`)).credits === before, 'not paid yet: no credits');
+        pm.sessions.cs_1.paid = true;
+        const [x1, x2] = await Promise.all([buyer('/student/payments/' + b1.paymentId), buyer('/student/payments/' + b1.paymentId)]);
+        ok(x1.payment.status === 'paid' && x2.payment.status === 'paid', 'paid: both checks see it');
+        ok((await db.one(`SELECT credits FROM users WHERE email = 'dina@test.local'`)).credits === before + 5, 'credits added exactly once (5)');
+        await payments.checkPending();
+        ok((await db.one(`SELECT credits FROM users WHERE email = 'dina@test.local'`)).credits === before + 5, 'checking again adds nothing more');
+        ok((await db.one(`SELECT note FROM credit_log WHERE note LIKE 'Bought online%' ORDER BY at DESC LIMIT 1`)).note.includes('₱200.00'), 'the purchase is in the credits history');
+        // the student closes the page before coming back: the background check adds them
+        const b2 = await buyer('/student/buy', { packageId: sh.packages[0].id });
+        pm.sessions.cs_2.paid = true;
+        await payments.checkPending();
+        ok((await db.one('SELECT status FROM payments WHERE id = $1', [b2.paymentId])).status === 'paid' && (await db.one(`SELECT credits FROM users WHERE email = 'dina@test.local'`)).credits === before + 10, 'paid without coming back: added by the background check');
+        const b3 = await buyer('/student/buy', { packageId: sh.packages[0].id });
+        pm.sessions.cs_3.inactive = true;
+        ok((await buyer('/student/payments/' + b3.paymentId)).payment.status === 'expired', 'a checkout that ended unpaid shows as not paid');
+        ok((await client(BASE)('/student/payments/' + b1.paymentId)).code === 'SIGNED_OUT' && (await stu('/student/payments/' + b1.paymentId)).code === 'NOT_FOUND', "nobody else can see someone's payment");
+        const list = await admin('/master/payments');
+        ok(list.mode === 'test' && list.paidCount === 2 && list.payments.length === 3 && list.totalPaid === 400, 'admin sees the payments and the total');
+        ok((await buyer('/master/payments')).code === 'FORBIDDEN', 'students cannot see the payments list');
+        pm.down = true;
+        const bad = await buyer('/student/buy', { packageId: sh.packages[0].id });
+        ok(bad.code === 'PAYMONGO' && bad.error.includes('PAYMONGO_SECRET_KEY'), 'a wrong key gives a clear message');
+        pm.down = false;
+        await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: false, buyInfo: '', payOnline: false });
+        ok(!(await buyer('/student/shop')).enabled, 'turned off in Site settings: no Buy button');
+      } catch (e) { ok(false, 'online payment: ' + e.stack); }
+      global.fetch = realFetch;
+      delete process.env.PAYMONGO_SECRET_KEY;
     }
 
     // ── Profile: nickname and photo ──

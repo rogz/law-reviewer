@@ -4,6 +4,9 @@
   const { $, $$, esc, api, toast, dialog, fmtDate, pct } = App;
   let data = null;
   let catalog = [];
+  let shopInfo = null;
+  const peso = (n) => '₱' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const what = (p) => [p.credits ? p.credits + ' credit' + (p.credits === 1 ? '' : 's') : '', p.dayPasses ? p.dayPasses + ' day pass' + (p.dayPasses === 1 ? '' : 'es') : ''].filter(Boolean).join(' + ');
   const TABS = ['quizzes', 'results', 'courses', 'browse'];
 
   const STATUS = { open: ['Open', 'ok'], upcoming: ['Opens later', 'warn'], closed: ['Closed', 'grey'] };
@@ -26,12 +29,13 @@
   /** Credits and day pass, shown at the top when the site asks for them. */
   function walletHtml(w) {
     if (!w || !w.required) return '';
+    const buy = shopInfo && shopInfo.enabled ? '<button class="btn primary" id="buyBtn">Buy credits</button>' : '';
     const bits = [`<div class="stat"><b>${w.credits}</b><span>Credit${w.credits === 1 ? '' : 's'} (1 per quiz)</span></div>`,
       `<div class="stat"><b>${w.dayPasses}</b><span>Day pass${w.dayPasses === 1 ? '' : 'es'} not used yet</span></div>`];
     if (w.passUntil) bits.unshift(`<div class="stat"><b>Day pass on</b><span>Until ${esc(fmtDate(w.passUntil))}</span></div>`);
     const help = w.canStart ? '<div class="small muted" style="margin-top:8px">A day pass gives 24 hours of quizzes. It starts when you start a quiz with no credits left.</div>'
-      : `<div class="note bad" style="margin-top:10px"><b>You have no credits or day pass left.</b> ${w.buyInfo ? esc(w.buyInfo) : 'Ask your quiz master how to get more.'}</div>`;
-    return `<div class="panel" id="wallet"><div class="hd"><h2>My credits</h2></div><div class="bd"><div class="statgrid">${bits.join('')}</div>${help}
+      : `<div class="note bad" style="margin-top:10px"><b>You have no credits or day pass left.</b> ${buy ? 'Press <b>Buy credits</b> to get more.' : w.buyInfo ? esc(w.buyInfo) : 'Ask your quiz master how to get more.'}${buy && w.buyInfo ? `<div class="small" style="margin-top:4px">${esc(w.buyInfo)}</div>` : ''}</div>`;
+    return `<div class="panel" id="wallet"><div class="hd"><h2>My credits</h2>${buy}</div><div class="bd"><div class="statgrid">${bits.join('')}</div>${help}
       ${w.canStart && w.buyInfo ? `<details style="margin-top:8px"><summary class="small" style="cursor:pointer">How to get more</summary><p class="small pre">${esc(w.buyInfo)}</p></details>` : ''}</div></div>`;
   }
 
@@ -144,6 +148,41 @@
     try { await api('/student/courses/' + id + '/cancel-request', {}); toast('Request cancelled'); await load(); } catch (e) { toast(e.message, true); }
   }
 
+  // ── Buying credits (PayMongo) ──
+  function openShop() {
+    const d = dialog('Buy credits', `${shopInfo.testMode ? '<div class="note warn" style="margin-top:0">Test mode: no real money is charged.</div>' : ''}
+      <p style="margin-top:0">1 credit = 1 quiz try. A day pass = 24 hours of quizzes, starting when you start a quiz with it.</p>
+      <div class="cards shop">${shopInfo.packages.map((p) => `<button type="button" class="card pkg-card" data-buy="${esc(p.id)}"><b>${esc(p.name)}</b>${what(p).toLowerCase() === p.name.trim().toLowerCase() ? '' : `<span class="muted small">${esc(what(p))}</span>`}<span class="price">${peso(p.price)}</span></button>`).join('')}</div>
+      <p class="small muted" style="margin-bottom:0">You pay on PayMongo's secure page with GCash, Maya, QR Ph or a card, then come back here. Your credits are added by themselves.</p>`, { wide: true });
+    $$('[data-buy]', d.el).forEach((b) => { b.onclick = async () => {
+      $$('[data-buy]', d.el).forEach((x) => { x.disabled = true; });
+      b.classList.add('busy');
+      try { const r = await api('/student/buy', { packageId: b.dataset.buy }); location.href = r.checkoutUrl; }
+      catch (e) { toast(e.message, true); $$('[data-buy]', d.el).forEach((x) => { x.disabled = false; }); b.classList.remove('busy'); }
+    }; });
+  }
+
+  /** Back from PayMongo: wait for the payment to show as paid (it can take a few seconds), then say so. */
+  async function afterPayment(id, cancelled) {
+    history.replaceState(null, '', '/student#quizzes');
+    if (cancelled) { toast('Payment cancelled. Nothing was charged.'); return; }
+    const box = dialog('Checking your payment…', '<p style="margin:0" id="payWait">Waiting for PayMongo to confirm your payment. This usually takes a few seconds.</p>', { buttons: [{ label: 'Close' }] });
+    for (let i = 0; i < 20; i++) {
+      let r = null;
+      try { r = await api('/student/payments/' + id); } catch (e) { /* try again */ }
+      if (r && r.payment.status === 'paid') {
+        box.close();
+        dialog('Payment received', `<p style="margin-top:0"><b>${esc(what(r.payment))}</b> added to your account. Thank you!</p><p class="small muted" style="margin-bottom:0">Reference: ${esc(r.payment.reference)}</p>`, { buttons: [{ label: 'OK', primary: true }] });
+        await load();
+        return;
+      }
+      if (r && r.payment.status === 'expired') { box.close(); toast('The payment was not completed. Nothing was charged.', true); return; }
+      if (!document.body.contains(box.el)) return;
+      await new Promise((ok) => setTimeout(ok, i < 5 ? 2000 : 4000));
+    }
+    if (document.body.contains(box.el)) $('#payWait').textContent = 'PayMongo has not confirmed it yet. If you paid, your credits will be added by themselves within a few minutes. Check back soon.';
+  }
+
   async function join(code) {
     try { const r = await api('/student/join', { code }); toast('You joined ' + r.course.name); await load(); location.hash = '#quizzes'; } catch (e) { toast(e.message, true); }
   }
@@ -156,8 +195,9 @@
   }
 
   async function load() {
-    [data, catalog] = await Promise.all([api('/student/home'), api('/student/catalog').then((r) => r.courses)]);
+    [data, catalog, shopInfo] = await Promise.all([api('/student/home'), api('/student/catalog').then((r) => r.courses), api('/student/shop')]);
     renderQuizzes(); renderResults(); renderCourses(); renderBrowse(); showTab();
+    if ($('#buyBtn')) $('#buyBtn').onclick = openShop;
   }
 
   (async () => {
@@ -165,7 +205,9 @@
     App.renderTopbar(me.user, me.site, me.user.role === 'student' ? [] : [{ href: '/master', label: 'Quiz master' }]);
     window.addEventListener('hashchange', showTab);
     const join0 = new URLSearchParams(location.search).get('join');
+    const paid0 = new URLSearchParams(location.search).get('paid'), cancelled0 = new URLSearchParams(location.search).get('cancelled');
     await load();
+    if (paid0 || cancelled0) afterPayment(paid0 || cancelled0, !!cancelled0);
     if (join0) { history.replaceState(null, '', '/student'); join(join0); }
     // refresh while answers are being graded
     setInterval(() => { if (data && data.attempts.some((a) => a.pending > 0) && !document.hidden) load().catch(() => {}); }, 8000);
