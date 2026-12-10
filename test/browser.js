@@ -407,6 +407,7 @@ const visible = (page, sel) => page.locator(sel).isVisible();
       await bp.click('#buyBtn');
       await bp.locator('.shop [data-buy]').first().waitFor();
       ok((await bp.textContent('.shop')).includes('₱200'), 'Buy credits shows the choices and prices');
+      ok((await bp.textContent('.shop-col:first-child')).includes('5 credits') && !(await bp.textContent('.shop-col:first-child')).includes('day pass') && (await bp.textContent('.shop-col:last-child')).includes('1 day pass'), 'credits on the left, day passes on the right');
       await bp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/shop.png' : '/dev/null' }).catch(() => {});
       await Promise.all([bp.waitForURL(/fake-paymongo/), bp.locator('.shop [data-buy]', { hasText: '5 credits' }).click()]);
       ok(true, 'choosing one goes to PayMongo\'s page');

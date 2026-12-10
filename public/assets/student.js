@@ -149,10 +149,19 @@
   }
 
   // ── Buying credits (PayMongo) ──
+  /** Credits on the left, day passes on the right, each cheapest first (one under the other on phones). */
+  function shopColumns() {
+    const card = (p) => `<button type="button" class="card pkg-card" data-buy="${esc(p.id)}"><b>${esc(p.name)}</b>${what(p).toLowerCase() === p.name.trim().toLowerCase() ? '' : `<span class="muted small">${esc(what(p))}</span>`}<span class="price">${peso(p.price)}</span></button>`;
+    const byPrice = (a, b) => a.price - b.price;
+    const groups = [['Credits', shopInfo.packages.filter((p) => !p.dayPasses).sort(byPrice)], ['Day passes', shopInfo.packages.filter((p) => p.dayPasses).sort(byPrice)]]
+      .filter(([, list]) => list.length);
+    return `<div class="shop-cols${groups.length > 1 ? ' two' : ''}">${groups.map(([title, list]) => `<div class="shop-col"><h3>${title}</h3><div class="shop">${list.map(card).join('')}</div></div>`).join('')}</div>`;
+  }
+
   function openShop() {
     const d = dialog('Buy credits', `${shopInfo.testMode ? '<div class="note warn" style="margin-top:0">Test mode: no real money is charged.</div>' : ''}
       <p style="margin-top:0">1 credit = 1 quiz try. A day pass = 24 hours of quizzes, starting when you start a quiz with it.</p>
-      <div class="cards shop">${shopInfo.packages.map((p) => `<button type="button" class="card pkg-card" data-buy="${esc(p.id)}"><b>${esc(p.name)}</b>${what(p).toLowerCase() === p.name.trim().toLowerCase() ? '' : `<span class="muted small">${esc(what(p))}</span>`}<span class="price">${peso(p.price)}</span></button>`).join('')}</div>
+      ${shopColumns()}
       <p class="small muted" style="margin-bottom:0">You pay on PayMongo's secure page with GCash, Maya, QR Ph or a card, then come back here. Your credits are added by themselves.</p>`, { wide: true });
     $$('[data-buy]', d.el).forEach((b) => { b.onclick = async () => {
       $$('[data-buy]', d.el).forEach((x) => { x.disabled = true; });

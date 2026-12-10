@@ -76,7 +76,7 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
 - **Buying credits online** (`src/payments.js`, owner chose PayMongo, Dec 2026; account made, documents being verified):
   PayMongo **Checkout Sessions** (`POST https://api.paymongo.com/v1/checkout_sessions`, Basic auth with the secret key, amounts in
   centavos; field names checked against PayMongo's published SDKs because their docs site is blocked from the build container).
-  Student: "Buy credits" on the credits panel → choices → PayMongo's page (GCash, Maya, QR Ph, cards…) → back to
+  Student: "Buy credits" on the credits panel → choices (credits on the left, day passes on the right, cheapest first) → PayMongo's page (GCash, Maya, QR Ph, cards…) → back to
   `/student?paid=<id>`, where the page asks `GET /student/payments/:id` until it is paid. **No webhook**: `payments.settle` asks
   PayMongo (`GET /checkout_sessions/:id`, a `payments[]` entry with status `paid`) on return and every minute in the background
   (`payments.start`, pending ones; expired after 24 h or when the session is inactive). Credits / day passes are added in one

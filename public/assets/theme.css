@@ -135,6 +135,10 @@ table.list tr:hover td { background: #fcf9f9; }
 .course-card .desc { margin: 6px 0 8px; font-size: 14px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .course-card .foot { margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .req-list td { vertical-align: top; }
+.shop-cols.two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.shop-col h3 { margin: 4px 0 8px; }
+.shop { display: grid; gap: 12px; }
+@media (max-width: 640px) { .shop-cols.two { grid-template-columns: 1fr; } }
 .shop .pkg-card { text-align: left; cursor: pointer; font: inherit; color: inherit; background: var(--panel); }
 .shop .pkg-card:hover { background: #fbf6f6; }
 .shop .pkg-card .price { font-size: 22px; font-weight: 800; color: var(--bar); margin-top: 6px; }
