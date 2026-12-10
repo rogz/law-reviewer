@@ -71,6 +71,7 @@
     const attn = [];
     if (c.review) attn.push(`<li><span class="tag warn">Review</span><span>${plural(c.review, 'answer')} flagged by a student or the AI. <a href="#review">Open the review queue</a></span></li>`);
     if (c.failed) attn.push(`<li><span class="tag bad">AI</span><span>${plural(c.failed, 'answer')} could not be graded by the AI. <a href="#review">Grade or retry</a></span></li>`);
+    if (c.requests) attn.push(`<li><span class="tag warn">Join</span><span>${plural(c.requests, 'student')} asking to join a course. <a href="#courses">Approve or decline</a></span></li>`);
     if (c.unverified) attn.push(`<li><span class="tag">Verify</span><span>${plural(c.unverified, 'rubric')} approved in bulk and not verified yet (already used in quizzes). <a href="#bank" data-verify-later>Check them in the question bank</a></span></li>`);
     if (c.unapproved) attn.push(`<li><span class="tag">Rubrics</span><span>${plural(c.unapproved, 'question')} without an approved rubric (not drawn in quizzes). <a href="#bank">Open the question bank</a></span></li>`);
     if (c.quizzesAll > c.quizzes) attn.push(`<li><span class="tag">Draft</span><span>${plural(c.quizzesAll - c.quizzes, 'quiz', 'quizzes')} not published yet. <a href="#quizzes">Open quizzes</a></span></li>`);
@@ -104,15 +105,47 @@
   // ───────── Courses ─────────
 
   async function showCourses() {
-    const list = await courses();
-    main().innerHTML = `<div class="panel"><div class="hd"><h2>Courses</h2><button class="btn primary" id="newCourse">+ New course</button></div>
+    const [list, rq] = await Promise.all([courses(), api('/master/join-requests')]);
+    const pending = rq.requests.filter((r) => r.status === 'pending');
+    const decided = rq.requests.filter((r) => r.status !== 'pending');
+    const key = (r) => r.courseId + '|' + r.userId;
+    const reqRow = (r) => `<tr><td><input type="checkbox" data-pick="${esc(key(r))}" aria-label="Choose ${esc(r.name)}"></td>
+      <td><div class="user-cell">${App.avatarHtml(r, 30)}<div><b>${esc(r.name)}</b>${r.nickname ? ` <span class="small muted">“${esc(r.nickname)}”</span>` : ''}
+        <div class="small muted">${esc(r.email)}${r.studentNo ? ' · ' + esc(r.studentNo) : ''}${r.school ? ' · ' + esc(r.school) : ''}</div></div></div></td>
+      <td><b>${esc(r.course)}</b>${r.message ? `<div class="small pre">“${esc(r.message)}”</div>` : ''}</td><td class="nowrap small">${esc(fmtDate(r.createdAt))}</td>
+      <td class="nowrap"><button class="btn small primary" data-req="approve" data-k="${esc(key(r))}">Approve</button> <button class="btn small" data-req="decline" data-k="${esc(key(r))}">Decline</button></td></tr>`;
+    const requestsPanel = pending.length ? `<div class="panel" id="joinRequests"><div class="hd"><h2>Asking to join <span class="badge">${pending.length}</span></h2>
+        <div class="row"><button class="btn small" id="rqPickAll">Choose all</button><button class="btn small primary" id="rqApprove" disabled>Approve chosen</button><button class="btn small" id="rqDecline" disabled>Decline chosen</button></div></div>
+      <div class="tablewrap"><table class="list req-list"><thead><tr><th></th><th>Student</th><th>Course</th><th>Asked</th><th></th></tr></thead><tbody>${pending.map(reqRow).join('')}</tbody></table></div></div>` : '';
+    const decidedPanel = decided.length ? `<details class="panel" style="padding:0"><summary class="small" style="cursor:pointer;padding:10px 14px">Recently approved or declined (${decided.length})</summary>
+      <div class="tablewrap"><table class="list"><tbody>${decided.map((r) => `<tr><td>${esc(r.name)} <span class="small muted">${esc(r.email)}</span></td><td>${esc(r.course)}</td>
+        <td>${r.status === 'approved' ? '<span class="tag ok">Approved</span>' : '<span class="tag grey">Declined</span>'}</td><td class="small muted nowrap">${esc(fmtDate(r.decidedAt))}${r.decidedBy ? ' by ' + esc(r.decidedBy) : ''}</td></tr>`).join('')}</tbody></table></div></details>` : '';
+    main().innerHTML = requestsPanel + `<div class="panel"><div class="hd"><h2>Courses</h2><button class="btn primary" id="newCourse">+ New course</button></div>
       ${list.length ? `<div class="tablewrap"><table class="list"><thead><tr><th>Course</th><th>Join code</th><th>Questions</th><th>Students</th><th>Quizzes</th><th></th></tr></thead><tbody>
-      ${list.map((c) => `<tr${c.archived ? ' style="opacity:.55"' : ''}><td><b>${esc(c.name)}</b>${c.archived ? ' <span class="tag grey">Archived</span>' : ''}${c.description ? `<div class="small muted">${esc(c.description)}</div>` : ''}</td>
+      ${list.map((c) => `<tr${c.archived ? ' style="opacity:.55"' : ''}><td><b>${esc(c.name)}</b>${c.archived ? ' <span class="tag grey">Archived</span>' : !c.listed ? ' <span class="tag grey" title="Not shown under Browse courses; students join with the code">Code only</span>' : c.joinMode === 'open' ? ' <span class="tag ok" title="Students join from Browse courses without asking">Open to all</span>' : ''}${c.description ? `<div class="small muted">${esc(c.description)}</div>` : ''}</td>
         <td><span class="code-box" style="font-size:15px;padding:3px 8px">${esc(c.joinCode)}</span></td>
-        <td class="num">${c.questions} <span class="small muted">(${c.ready} ready)</span></td><td class="num">${c.students}</td><td class="num">${c.quizzes}</td>
+        <td class="num">${c.questions} <span class="small muted">(${c.ready} ready)</span></td><td class="num">${c.students}${c.requests ? ` <span class="tag warn">+${c.requests} asking</span>` : ''}</td><td class="num">${c.quizzes}</td>
         <td class="nowrap"><button class="btn small" data-link="${c.id}">Copy join link</button> <button class="btn small" data-students="${c.id}">Students</button> <button class="btn small" data-edit="${c.id}">Edit</button></td></tr>`).join('')}
-      </tbody></table></div>` : '<div class="empty">No courses yet. Make one for each subject, e.g. Private International Law, Commercial Law 2, Election Law.</div>'}</div>`;
+      </tbody></table></div>` : '<div class="empty">No courses yet. Make one for each subject, e.g. Private International Law, Commercial Law 2, Election Law.</div>'}</div>` + decidedPanel;
     $('#newCourse').onclick = () => editCourse(null);
+    const decide = async (action, keys) => {
+      if (!keys.length) return;
+      const items = keys.map((k) => { const [courseId, userId] = k.split('|'); return { courseId, userId }; });
+      try {
+        const r = await api('/master/join-requests', { action, items });
+        toast(`${r.done} request${r.done === 1 ? '' : 's'} ${action === 'approve' ? 'approved: they can now take the course quizzes' : 'declined'}`);
+      } catch (e) { toast(e.message, true); }
+      showCourses(); badges();
+    };
+    const picked = () => $$('[data-pick]:checked').map((x) => x.dataset.pick);
+    const syncPick = () => { const n = picked().length; if ($('#rqApprove')) { $('#rqApprove').disabled = $('#rqDecline').disabled = !n; $('#rqApprove').textContent = n ? `Approve ${n}` : 'Approve chosen'; $('#rqDecline').textContent = n ? `Decline ${n}` : 'Decline chosen'; } };
+    $$('[data-pick]').forEach((x) => { x.onchange = syncPick; });
+    $$('[data-req]').forEach((b) => { b.onclick = () => decide(b.dataset.req, [b.dataset.k]); });
+    if ($('#rqPickAll')) {
+      $('#rqPickAll').onclick = () => { const all = $$('[data-pick]'); const on = !all.every((x) => x.checked); all.forEach((x) => { x.checked = on; }); syncPick(); };
+      $('#rqApprove').onclick = () => decide('approve', picked());
+      $('#rqDecline').onclick = async () => { if (await confirmBox('Decline requests', `Decline ${picked().length} request(s)? The students can ask again later.`, 'Decline', true)) decide('decline', picked()); };
+    }
     $$('[data-edit]').forEach((b) => { b.onclick = () => editCourse(list.find((c) => c.id === b.dataset.edit)); });
     $$('[data-link]').forEach((b) => { b.onclick = () => copyText(location.origin + '/?join=' + list.find((c) => c.id === b.dataset.link).joinCode); });
     $$('[data-students]').forEach((b) => { b.onclick = () => courseStudents(list.find((c) => c.id === b.dataset.students)); });
@@ -121,15 +154,23 @@
   function editCourse(c) {
     dialog(c ? 'Edit course' : 'New course', `
       <div class="field"><label for="cName">Name</label><input type="text" id="cName" value="${esc(c ? c.name : '')}" placeholder="e.g. Private International Law"></div>
-      <div class="field"><label for="cDesc">Description (optional)</label><textarea id="cDesc">${esc(c ? c.description : '')}</textarea></div>
+      <div class="field"><label for="cDesc">Description (optional)</label><textarea id="cDesc">${esc(c ? c.description : '')}</textarea><div class="hint">Students see this under Browse courses.</div></div>
+      <label class="check"><input type="checkbox" id="cListed"${!c || c.listed ? ' checked' : ''}> Show under <b>Browse courses</b> so students can find it</label>
+      <div class="field" id="cModeBox" style="margin-top:8px"><label for="cMode">Students without the join code</label><select id="cMode">
+        <option value="request"${!c || c.joinMode !== 'open' ? ' selected' : ''}>Ask to join, and you approve them</option>
+        <option value="open"${c && c.joinMode === 'open' ? ' selected' : ''}>Join right away, no approval</option></select>
+        <div class="hint">The join code always works, whatever you choose here.</div></div>
       ${c ? `<div class="field"><label>Join code</label><span class="code-box">${esc(c.joinCode)}</span> <button type="button" class="btn small" id="cNewCode">Make a new code</button>
         <div class="hint">A new code stops the old one from working. Students already in the course stay in.</div></div>
         <label class="check"><input type="checkbox" id="cArch"${c.archived ? ' checked' : ''}> Archived (hidden from students)</label>` : ''}`, {
       buttons: [{ label: 'Cancel' }, { label: 'Save', primary: true, onClick: async (ov) => {
-        await api('/master/courses', { id: c && c.id, name: $('#cName', ov).value, description: $('#cDesc', ov).value, archived: c ? $('#cArch', ov).checked : false });
+        await api('/master/courses', { id: c && c.id, name: $('#cName', ov).value, description: $('#cDesc', ov).value, archived: c ? $('#cArch', ov).checked : false,
+          listed: $('#cListed', ov).checked, joinMode: $('#cMode', ov).value });
         toast('Course saved'); showCourses();
       } }],
     });
+    const syncMode = () => { $('#cModeBox').hidden = !$('#cListed').checked; };
+    $('#cListed').onchange = syncMode; syncMode();
     if (c) $('#cNewCode').onclick = async () => { if (await confirmBox('New join code', 'The current code will stop working. Continue?', 'Make new code')) { await api('/master/courses/' + c.id + '/new-code', {}); toast('New code made'); $$('.overlay').forEach((o) => o.remove()); showCourses(); } };
   }
 
@@ -149,6 +190,7 @@
     const list = await courses();
     if (!list.length) { main().innerHTML = '<div class="panel"><div class="bd empty">Make a <a href="#courses">course</a> first.</div></div>'; return; }
     if (!list.some((c) => c.id === state.courseId)) state.courseId = list[0].id;
+    state.courseList = list;
     bank = (await api('/master/courses/' + state.courseId + '/questions')).questions;
     const active = bank.filter((q) => !q.archived);
     const noRubric = active.filter((q) => q.rubricStatus === 'none');
@@ -163,6 +205,7 @@
           ${noRubric.length ? `<button class="btn small primary" id="bGen">Make rubrics with AI for ${noRubric.length} question${noRubric.length === 1 ? '' : 's'}</button>` : ''}
           ${drafts.length ? `<button class="btn small" id="bApproveAll">Approve all ${drafts.length} rubric${drafts.length === 1 ? '' : 's'}</button>` : ''}
           ${unverified.length ? `<span class="small muted">${unverified.length} to verify later</span>` : ''}
+          <button class="btn small" id="bMove" title="Move the questions in the list below to another course">Move to another course</button>
           <select id="bState" style="width:auto;margin-left:auto"><option value="">All rubrics</option><option value="none">No rubric</option><option value="draft">Check rubric</option>
             <option value="unverified">Verify later</option><option value="verified">Verified</option></select>
           <select id="bTopic" style="width:auto"><option value="">All topics</option>${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
@@ -171,9 +214,10 @@
         <div id="bProgress" hidden><div class="progress"><i style="width:0"></i></div><div class="small muted" id="bProgressText"></div></div>
       </div>
       <div class="tablewrap"><table class="list"><thead><tr><th>ID</th><th>Topic</th><th>Question</th><th>Points</th><th>Rubric</th><th></th></tr></thead><tbody id="bRows"></tbody></table></div></div>`;
+    let shown = [];
     const draw = () => {
       const t = $('#bTopic').value, s = $('#bSearch').value.trim().toLowerCase(), st = $('#bState').value;
-      const rows = bank.filter((q) => (!t || q.topic === t) && (!st || (!q.archived && rubricState(q) === st)) && (!s || (q.qcode + ' ' + q.question + ' ' + q.topic).toLowerCase().includes(s)));
+      const rows = shown = bank.filter((q) => (!t || q.topic === t) && (!st || (!q.archived && rubricState(q) === st)) && (!s || (q.qcode + ' ' + q.question + ' ' + q.topic).toLowerCase().includes(s)));
       $('#bRows').innerHTML = rows.length ? rows.map((q) => `<tr${q.archived ? ' style="opacity:.5"' : ''}><td class="nowrap"><b>${esc(q.qcode)}</b></td><td>${esc(q.topic)}</td>
         <td><div class="clamp">${esc(q.question)}</div></td><td class="num">${pts(q.points)}</td><td>${q.archived ? '<span class="tag grey">Archived</span>' : rubricTag(q.rubricStatus, q.rubricVerified)}</td>
         <td><button class="btn small" data-q="${q.id}">Open</button></td></tr>`).join('') : '<tr><td colspan="6" class="empty">No questions yet. Drag a CSV file onto this page, or use Upload CSV or + Add question. <a href="/assets/sample-questions.csv" download="sample-questions.csv">Download a sample CSV</a> to see the format.</td></tr>';
@@ -182,6 +226,7 @@
     draw();
     if (state.bankFilter) { $('#bState').value = state.bankFilter; state.bankFilter = ''; draw(); }
     $('#bTopic').onchange = draw; $('#bSearch').oninput = draw; $('#bState').onchange = draw;
+    $('#bMove').onclick = () => moveQuestions(shown.filter((q) => !q.archived), list);
     if ($('#bApproveAll')) $('#bApproveAll').onclick = async () => {
       if (!(await confirmBox('Approve all rubrics', `Approve the ${drafts.length} rubric${drafts.length === 1 ? '' : 's'} waiting to be checked? These questions can then be drawn in quizzes right away. Each one is marked “Verify later” until you open it, tick “Verified” and press Save. Use the “Verify later” filter to find them.`, 'Approve all'))) return;
       const r = await api('/master/courses/' + state.courseId + '/rubrics/approve-all', {});
@@ -191,6 +236,32 @@
     $('#bAdd').onclick = () => editQuestion(null);
     $('#bImport').onclick = () => importCsv();
     if ($('#bGen')) $('#bGen').onclick = () => generateAll(noRubric);
+  }
+
+  /** Moves the questions shown in the bank (after search and filters) to another course. */
+  function moveQuestions(qs, list) {
+    const others = list.filter((c) => c.id !== state.courseId && !c.archived);
+    if (!qs.length) { toast('No questions in the list to move.', true); return; }
+    if (!others.length) { toast('Make the other course first (Courses → + New course).', true); return; }
+    const here = list.find((c) => c.id === state.courseId);
+    const filtered = qs.length < bank.filter((q) => !q.archived).length;
+    dialog('Move questions to another course', `
+      <p style="margin-top:0">Move <b>${qs.length} question${qs.length === 1 ? '' : 's'}</b> from <b>${esc(here ? here.name : '')}</b> ${filtered ? '(the ones in the list now)' : '(<b>all</b> of them)'} to:</p>
+      <div class="field"><select id="mvTo">${others.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
+      ${filtered ? '' : '<div class="note warn">To move only some, close this box, then use the search box or the topic list first. Example: search <b>PIL-</b> to list only questions whose ID starts with PIL-.</div>'}
+      <div class="small muted" style="margin-top:8px">Rubrics move with them. Questions already used in a quiz someone took stay here.</div>
+      <div class="small" style="margin-top:8px;max-height:140px;overflow:auto">${qs.slice(0, 200).map((q) => `<span class="tag grey" style="margin:0 4px 4px 0">${esc(q.qcode)}</span>`).join('')}${qs.length > 200 ? ' …' : ''}</div>`, {
+      buttons: [{ label: 'Cancel' }, { label: 'Move', primary: true, onClick: async (ov) => {
+        const to = $('#mvTo', ov).value;
+        const r = await api('/master/questions/move', { ids: qs.map((q) => q.id), courseId: to });
+        const name = (list.find((c) => c.id === to) || {}).name;
+        const notes = [];
+        if (r.used) notes.push(r.used + ' stayed because they were used in a quiz');
+        if (r.clash) notes.push(r.clash + ' stayed because ' + name + ' already has a question with the same ID');
+        toast(`${r.moved} question${r.moved === 1 ? '' : 's'} moved to ${name}${notes.length ? '. ' + notes.join('; ') + '.' : ''}`, notes.length > 0);
+        showBank();
+      } }],
+    });
   }
 
   async function generateAll(list) {
@@ -222,6 +293,9 @@
         <tr><td><b>Question</b></td><td>The essay question</td></tr>
         <tr><td><b>GuidedAnswer</b></td><td>The guided / suggested answer the AI grades against</td></tr>
         <tr><td><b>Points</b></td><td>Points for this question (default 10)</td></tr></tbody></table>
+      <div class="field"><label for="csvCourse">Add the questions to this course</label>
+        <select id="csvCourse">${courseOptions(state.courseList || [], state.courseId)}</select>
+        <div class="hint">Check this before you add: each course has its own questions.</div></div>
       <label class="dropzone" id="csvDrop">
         <input type="file" id="csvFile" accept=".csv,text/csv">
         <span class="dz-icon" aria-hidden="true"></span>
@@ -232,13 +306,18 @@
       wide: true,
       buttons: [{ label: 'Cancel' }, { label: 'Add to the bank', primary: true, id: 'csvSave', onClick: async (ov) => {
         if (!ov.__csv) throw new Error('Choose a CSV file first.');
-        const r = await api('/master/courses/' + state.courseId + '/import', { csv: ov.__csv, save: true });
-        toast(`${r.added} added, ${r.updated} updated${r.skipped ? ', ' + r.skipped + ' skipped' : ''}`); showBank();
+        const to = $('#csvCourse', ov).value;
+        const r = await api('/master/courses/' + to + '/import', { csv: ov.__csv, save: true });
+        const name = ((state.courseList || []).find((c) => c.id === to) || {}).name || '';
+        state.courseId = to; localStorage.setItem('lr-course', to);
+        toast(`${r.added} added, ${r.updated} updated${r.skipped ? ', ' + r.skipped + ' skipped' : ''} in ${name}`); showBank();
       } }],
     });
     const zone = $('#csvDrop', d.el);
+    $('#csvCourse', d.el).onchange = () => { if (d.el.__file) load(d.el.__file); }; // preview again: "Update" vs "New" depends on the course
     const load = async (f) => {
       if (!f) return;
+      d.el.__file = f;
       zone.classList.add('has-file');
       $('#csvDropText', d.el).textContent = f.name;
       $('#csvDropHint', d.el).textContent = 'Drop another file here, or click, to choose a different one';
@@ -249,7 +328,7 @@
       }
       const text = await f.text();
       try {
-        const r = await api('/master/courses/' + state.courseId + '/import', { csv: text });
+        const r = await api('/master/courses/' + $('#csvCourse', d.el).value + '/import', { csv: text });
         d.el.__csv = text;
         $('#csvPreview', d.el).innerHTML = `<div class="note ${r.good === r.preview.length ? 'ok' : 'warn'}">${r.good} of ${r.preview.length} questions are ready to add.</div>
           <div class="tablewrap" style="max-height:300px;overflow:auto;margin-top:8px"><table class="list"><thead><tr><th>Row</th><th>ID</th><th>Topic</th><th>Question</th><th>Points</th><th></th></tr></thead><tbody>
@@ -697,7 +776,7 @@
     try {
       const c = (await api('/master/overview')).counts;
       const set = (id, n) => { $(id).hidden = !n; $(id).textContent = n; };
-      set('#bReview', c.review + c.failed); set('#bUnapproved', c.unapproved);
+      set('#bReview', c.review + c.failed); set('#bUnapproved', c.unapproved); set('#bRequests', c.requests);
     } catch (e) { /* not important */ }
   }
 

@@ -83,11 +83,21 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   `verified` only. `/seb-check` (and `/seb/check.seb`) is a test page. Inside SEB (`attempt.inSeb`) leaving is recorded, never
   warned or voided, client and server. Event `SEB` in the quiz log. No camera in Law Reviewer, so no camera/microphone settings.
 - **Courses**: join code (6 letters, no look-alikes), join link `/?join=CODE`, students list, archive, new code.
+- **Browse courses** (student `#browse`, `GET /student/catalog`; owner asked for it "like online courses"): cards with name,
+  description, number of quizzes / approved questions / students, and the student's status (joined, request sent, not approved).
+  Per course: `courses.listed` ("Show under Browse courses", default on; off = code only, also hidden on the home page) and
+  `courses.join_mode` (`request` = ask to join with an optional note, a quiz master approves; `open` = join right away).
+  Table `join_requests` (pending / approved / declined; a declined or removed student can ask again; a student can cancel).
+  Quiz master: "Asking to join" list at the top of Courses (approve / decline one, or choose several), "+N asking" on the course,
+  badge on the Courses menu, dashboard "Needs your attention". The join code always works.
 - **Question bank**: CSV `QuestionID,Topic,Question,GuidedAnswer,Points` (loose header names; preview before saving; same ID updates;
   **drag and drop** onto the upload box or anywhere on the Question bank page; Excel files get "save as CSV UTF-8" help;
   **sample CSV** for other quiz masters at `/assets/sample-questions.csv`, a copy of `docs/samples/private-international-law.csv` with a BOM for Excel);
   CSV download; editor with rubric editor; changing question/guided answer turns an approved rubric back to draft;
   delete = archive if already used. "Make rubrics with AI" for all questions without one (progress bar).
+  The upload box has a course picker ("Add the questions to this course"): the owner once uploaded the PIL CSV into Commercial Law.
+  **Move to another course** (`POST /master/questions/move`) moves the questions in the list (after search / topic / rubric filters);
+  questions already answered in a quiz, or whose ID the other course already uses, stay.
 - **Quizzes**: course, title, instructions, questions per student or per-topic counts, topic filter, time limit, opens/closes,
   tries per student (each try draws new questions), warnings allowed (0–10) and after them: hand in / void / record only,
   copy-paste off, show guided answer, release scores immediately or manually, published, archive, delete (only if no attempts).

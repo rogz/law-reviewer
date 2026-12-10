@@ -56,7 +56,48 @@ router.post('/join', async (req, res) => {
   const c = await db.one('SELECT id, name FROM courses WHERE join_code = $1 AND NOT archived', [code]);
   if (!c) throw fail(404, 'NO_COURSE', 'No course has that join code. Check it with your quiz master.');
   await db.query('INSERT INTO enrollments (course_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [c.id, req.user.id]);
+  await db.query('DELETE FROM join_requests WHERE course_id = $1 AND user_id = $2', [c.id, req.user.id]);
   res.json({ ok: true, course: c });
+});
+
+// ───────── Browse courses (like an online course catalog) ─────────
+
+router.get('/catalog', async (req, res) => {
+  const rows = await db.many(`SELECT c.id, c.name, c.description, c.join_mode,
+      (SELECT count(*)::int FROM quizzes z WHERE z.course_id = c.id AND z.published AND NOT z.archived) AS quizzes,
+      (SELECT count(*)::int FROM questions q WHERE q.course_id = c.id AND NOT q.archived AND q.rubric_status = 'approved') AS questions,
+      (SELECT count(*)::int FROM enrollments e WHERE e.course_id = c.id) AS students,
+      EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id = c.id AND e.user_id = $1) AS joined,
+      (SELECT r.status FROM join_requests r WHERE r.course_id = c.id AND r.user_id = $1) AS request
+    FROM courses c WHERE NOT c.archived AND c.listed ORDER BY c.name`, [req.user.id]);
+  res.json({ ok: true, courses: rows.map((c) => ({ id: c.id, name: c.name, description: c.description, joinMode: c.join_mode,
+    quizzes: c.quizzes, questions: c.questions, students: c.students, status: c.joined ? 'joined' : (c.request === 'pending' || c.request === 'declined') ? c.request : 'none' })) });
+});
+
+async function listedCourse(id) {
+  const c = isUuid(id) ? await db.one('SELECT id, name, join_mode FROM courses WHERE id = $1 AND NOT archived AND listed', [id]) : null;
+  if (!c) throw fail(404, 'NO_COURSE', 'That course is not open for joining.');
+  return c;
+}
+
+// Ask to join (or join right away when the course is open to everyone)
+router.post('/courses/:id/request', async (req, res) => {
+  const c = await listedCourse(req.params.id);
+  if (await db.one('SELECT 1 FROM enrollments WHERE course_id = $1 AND user_id = $2', [c.id, req.user.id])) return res.json({ ok: true, status: 'joined', course: c });
+  if (c.join_mode === 'open') {
+    await db.query('INSERT INTO enrollments (course_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [c.id, req.user.id]);
+    return res.json({ ok: true, status: 'joined', course: c });
+  }
+  const msg = str(req.body && req.body.message, 500);
+  await db.query(`INSERT INTO join_requests (course_id, user_id, message) VALUES ($1, $2, $3)
+    ON CONFLICT (course_id, user_id) DO UPDATE SET status = 'pending', message = EXCLUDED.message, created_at = now(), decided_at = NULL, decided_by = NULL`,
+    [c.id, req.user.id, msg]);
+  res.json({ ok: true, status: 'pending', course: c });
+});
+
+router.post('/courses/:id/cancel-request', async (req, res) => {
+  if (isUuid(req.params.id)) await db.query(`DELETE FROM join_requests WHERE course_id = $1 AND user_id = $2 AND status = 'pending'`, [req.params.id, req.user.id]);
+  res.json({ ok: true });
 });
 
 // ───────── Taking a quiz ─────────

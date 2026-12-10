@@ -1,8 +1,10 @@
 /* Student dashboard: quizzes by course, results, and joining courses. */
 (function () {
   'use strict';
-  const { $, $$, esc, api, toast, fmtDate, pct } = App;
+  const { $, $$, esc, api, toast, dialog, fmtDate, pct } = App;
   let data = null;
+  let catalog = [];
+  const TABS = ['quizzes', 'results', 'courses', 'browse'];
 
   const STATUS = { open: ['Open', 'ok'], upcoming: ['Opens later', 'warn'], closed: ['Closed', 'grey'] };
 
@@ -37,7 +39,8 @@
     const box = $('#tab-quizzes');
     if (!data.courses.length) {
       box.innerHTML = `<div class="panel"><div class="bd empty"><h2>Welcome!</h2><p>Join your first course with the code from your quiz master.</p>
-        <form id="joinFirst" class="row" style="justify-content:center"><input type="text" id="joinCode1" placeholder="Join code" style="max-width:180px" required><button class="btn primary">Join course</button></form></div></div>`;
+        <form id="joinFirst" class="row" style="justify-content:center"><input type="text" id="joinCode1" placeholder="Join code" style="max-width:180px" required><button class="btn primary">Join course</button></form>
+        <p style="margin-top:18px">No code? <a href="#browse">Browse the courses</a> and ask to join.</p></div></div>`;
       $('#joinFirst').onsubmit = (e) => { e.preventDefault(); join($('#joinCode1').value); };
       return;
     }
@@ -61,11 +64,65 @@
   }
 
   function renderCourses() {
+    const waiting = catalog.filter((c) => c.status === 'pending');
     $('#tab-courses').innerHTML = `<div class="panel"><div class="hd"><h2>My courses</h2></div><div class="bd">
       <form id="joinForm" class="row" style="margin-bottom:14px"><input type="text" id="joinCode" placeholder="Join code from your quiz master" style="max-width:260px" required><button class="btn primary">Join course</button></form>
       ${data.courses.length ? `<table class="list"><tbody>${data.courses.map((c) => `<tr><td><b>${esc(c.name)}</b>${c.description ? `<div class="small muted">${esc(c.description)}</div>` : ''}</td></tr>`).join('')}</tbody></table>`
-        : '<div class="empty">You have not joined a course yet.</div>'}</div></div>`;
+        : '<div class="empty">You have not joined a course yet. <a href="#browse">Browse the courses</a>.</div>'}
+      ${waiting.length ? `<h3 class="settings-h">Waiting for approval</h3><table class="list"><tbody>${waiting.map((c) => `<tr><td><b>${esc(c.name)}</b></td>
+        <td><span class="tag warn">Request sent</span></td><td style="text-align:right"><button class="btn small" data-cancel="${c.id}">Cancel request</button></td></tr>`).join('')}</tbody></table>` : ''}</div></div>`;
+    $$('#tab-courses [data-cancel]').forEach((b) => { b.onclick = () => cancelRequest(b.dataset.cancel); });
     $('#joinForm').onsubmit = (e) => { e.preventDefault(); join($('#joinCode').value); };
+  }
+
+  // ── Browse courses ──
+  function courseCard(c) {
+    const meta = [c.quizzes + ' quiz' + (c.quizzes === 1 ? '' : 'zes'), c.questions + ' question' + (c.questions === 1 ? '' : 's'), c.students + ' student' + (c.students === 1 ? '' : 's')].join(' · ');
+    const action = {
+      joined: '<span class="tag ok">Joined</span><a class="btn small" href="#quizzes">Go to quizzes</a>',
+      pending: `<span class="tag warn">Request sent</span><button class="btn small" data-cancel="${c.id}">Cancel request</button>`,
+      declined: `<span class="tag grey">Not approved</span><button class="btn small" data-ask="${c.id}">Ask again</button>`,
+      none: c.joinMode === 'open' ? `<span></span><button class="btn small primary" data-ask="${c.id}">Join course</button>`
+        : `<span class="small muted">Needs approval</span><button class="btn small primary" data-ask="${c.id}">Ask to join</button>`,
+    }[c.status];
+    return `<div class="card course-card"><h3>${esc(c.name)}</h3>
+      ${c.description ? `<p class="desc">${esc(c.description)}</p>` : '<p class="desc muted">No description yet.</p>'}
+      <div class="meta">${meta}</div><div class="foot">${action}</div></div>`;
+  }
+
+  function renderBrowse() {
+    const box = $('#tab-browse');
+    const q = ($('#browseSearch') && $('#browseSearch').value) || '';
+    if (!$('#browseCards')) {
+      box.innerHTML = `<div class="panel"><div class="hd"><h2>Browse courses</h2><input type="search" id="browseSearch" placeholder="Search courses" style="max-width:240px"></div>
+        <div class="bd"><p class="muted" style="margin-top:0">Find a course and ask to join. Your quiz master approves it, and then its quizzes show under My quizzes. Have a join code? Use it under <a href="#courses">My courses</a>.</p>
+        <div class="cards" id="browseCards"></div></div></div>`;
+      $('#browseSearch').oninput = renderBrowse;
+    }
+    const words = q.trim().toLowerCase();
+    const list = catalog.filter((c) => !words || (c.name + ' ' + c.description).toLowerCase().includes(words));
+    $('#browseCards').innerHTML = list.length ? list.map(courseCard).join('')
+      : `<div class="empty">${catalog.length ? 'No course matches your search.' : 'No courses are listed yet. Ask your quiz master for a join code.'}</div>`;
+    $$('#browseCards [data-ask]').forEach((b) => { b.onclick = () => askToJoin(catalog.find((c) => c.id === b.dataset.ask)); });
+    $$('#browseCards [data-cancel]').forEach((b) => { b.onclick = () => cancelRequest(b.dataset.cancel); });
+  }
+
+  async function sendRequest(c, message) {
+    const r = await api('/student/courses/' + c.id + '/request', { message });
+    if (r.status === 'joined') { toast('You joined ' + c.name); await load(); location.hash = '#quizzes'; }
+    else { toast('Request sent. You can take its quizzes once your quiz master approves it.'); await load(); }
+  }
+
+  function askToJoin(c) {
+    if (c.joinMode === 'open') { sendRequest(c, '').catch((e) => toast(e.message, true)); return; }
+    dialog('Ask to join ' + c.name, `<p style="margin-top:0">Your quiz master will see your request and approve it. Its quizzes then show under <b>My quizzes</b>.</p>
+      <div class="field"><label for="reqMsg">Note for the quiz master (optional)</label><textarea id="reqMsg" maxlength="500" style="min-height:70px" placeholder="e.g. your school, section or class schedule"></textarea></div>`, {
+      buttons: [{ label: 'Cancel' }, { label: 'Send request', primary: true, onClick: async (ov) => { await sendRequest(c, $('#reqMsg', ov).value); } }],
+    });
+  }
+
+  async function cancelRequest(id) {
+    try { await api('/student/courses/' + id + '/cancel-request', {}); toast('Request cancelled'); await load(); } catch (e) { toast(e.message, true); }
   }
 
   async function join(code) {
@@ -74,14 +131,14 @@
 
   function showTab() {
     const tab = (location.hash || '#quizzes').slice(1);
-    const t = ['quizzes', 'results', 'courses'].includes(tab) ? tab : 'quizzes';
+    const t = TABS.includes(tab) ? tab : 'quizzes';
     $$('#side a[data-tab]').forEach((a) => a.classList.toggle('on', a.dataset.tab === t));
-    ['quizzes', 'results', 'courses'].forEach((x) => { $('#tab-' + x).hidden = x !== t; });
+    TABS.forEach((x) => { $('#tab-' + x).hidden = x !== t; });
   }
 
   async function load() {
-    data = await api('/student/home');
-    renderQuizzes(); renderResults(); renderCourses(); showTab();
+    [data, catalog] = await Promise.all([api('/student/home'), api('/student/catalog').then((r) => r.courses)]);
+    renderQuizzes(); renderResults(); renderCourses(); renderBrowse(); showTab();
   }
 
   (async () => {

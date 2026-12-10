@@ -167,6 +167,20 @@ ALTER TABLE questions ADD COLUMN IF NOT EXISTS rubric_verified boolean NOT NULL 
 -- users.avatar_at changes with each new photo, so its address changes and browsers fetch it again.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS nickname text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_at timestamptz;
+-- Course list for students: listed = shown under "Browse courses"; join_mode = how a student without the code gets in:
+-- 'request' (asks, a quiz master approves) or 'open' (joins right away). The join code always works.
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS listed boolean NOT NULL DEFAULT true;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS join_mode text NOT NULL DEFAULT 'request';
+CREATE TABLE IF NOT EXISTS join_requests (
+  course_id  uuid NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status     text NOT NULL DEFAULT 'pending',
+  message    text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  decided_at timestamptz,
+  decided_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (course_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS avatars (
   user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   mime    text NOT NULL,

@@ -315,6 +315,58 @@ function client(base) {
     ok((await admin('/master/users/' + anaId, { action: 'role', role: 'master' })).ok, 'a student is made quiz master');
     ok((await stu('/master/courses')).ok && (await stu('/master/users')).code === 'FORBIDDEN', 'quiz masters see courses but not Accounts');
 
+    // ── Browse courses and ask to join ──
+    {
+      const ben = client(BASE);
+      const benAcc = await admin('/master/users', { name: 'Carla Reyes', email: 'carla@test.local', role: 'student' });
+      await ben('/auth/login', { email: 'carla@test.local', password: benAcc.tempPassword });
+      await ben('/auth/password', { current: benAcc.tempPassword, password: 'student-pass' });
+      const course2 = await admin('/master/courses', { name: 'Commercial Law II', description: 'Finals review' });
+      const hidden = await admin('/master/courses', { name: 'Secret Section', listed: false });
+      const openC = await admin('/master/courses', { name: 'Open Lectures', joinMode: 'open' });
+      let cat = (await ben('/student/catalog')).courses;
+      const find = (id) => cat.find((x) => x.id === id);
+      ok(find(course2.id) && find(course2.id).status === 'none' && find(course2.id).description === 'Finals review', 'students see the course list with descriptions');
+      ok(!find(hidden.id), 'a course set to "code only" is not listed');
+      ok(!(await fetch(BASE + '/api/auth/courses').then((r) => r.json())).courses.includes('Secret Section'), 'and not on the home page either');
+      ok((await ben(`/student/courses/${hidden.id}/request`, {})).code === 'NO_COURSE', 'cannot ask to join a course that is not listed');
+      ok((await ben(`/student/courses/${openC.id}/request`, {})).status === 'joined', 'an "open to all" course is joined right away');
+      const rq = await ben(`/student/courses/${course2.id}/request`, { message: 'Section B' });
+      ok(rq.status === 'pending', 'asking to join: the request waits');
+      ok(!(await ben('/student/home')).courses.some((x) => x.id === course2.id), 'not in the course until approved');
+      const ov = await admin('/master/overview');
+      const list = (await admin('/master/join-requests')).requests;
+      const mine = list.find((x) => x.courseId === course2.id && x.email === 'carla@test.local');
+      ok(ov.counts.requests === 1 && mine && mine.message === 'Section B' && mine.status === 'pending', 'the quiz master sees the request with its note');
+      ok((await admin('/master/courses')).courses.find((x) => x.id === course2.id).requests === 1, 'the course shows 1 asking');
+      ok((await admin('/master/join-requests', { action: 'decline', items: [{ courseId: course2.id, userId: mine.userId }] })).done === 1, 'request declined');
+      cat = (await ben('/student/catalog')).courses;
+      ok(find(course2.id).status === 'declined', 'the student sees it was not approved');
+      await ben(`/student/courses/${course2.id}/request`, {});
+      ok((await admin('/master/join-requests', { action: 'approve', items: [{ courseId: course2.id, userId: mine.userId }] })).done === 1, 'asked again and approved');
+      ok((await ben('/student/home')).courses.some((x) => x.id === course2.id), 'approved: the course and its quizzes show for the student');
+      ok((await admin('/master/join-requests', { action: 'approve', items: [{ courseId: course2.id, userId: mine.userId }] })).done === 0, 'approving twice does nothing');
+      await admin(`/master/courses/${course2.id}/remove-student`, { userId: mine.userId });
+      cat = (await ben('/student/catalog')).courses;
+      ok(find(course2.id).status === 'none', 'removed from the course: can ask again');
+      await ben(`/student/courses/${course2.id}/request`, {});
+      await ben(`/student/courses/${course2.id}/cancel-request`, {});
+      ok((await admin('/master/overview')).counts.requests === 0, 'a student can cancel a request');
+      ok((await ben('/master/join-requests')).code === 'FORBIDDEN', 'students cannot see or approve requests');
+      // ── Questions uploaded into the wrong course can be moved ──
+      const up = await admin(`/master/courses/${course2.id}/import`, { csv: 'QuestionID,Topic,Question,GuidedAnswer,Points\nPIL-901,Torts,Q one?,A one.,10\nPIL-902,Torts,Q two?,A two.,10\nCOM-1,Sales,Q three?,A three.,10\n', save: true });
+      ok(up.added === 3, 'questions uploaded into the wrong course');
+      const wrong = (await admin(`/master/courses/${course2.id}/questions`)).questions.filter((q) => q.qcode.startsWith('PIL-'));
+      await admin('/master/questions', { courseId: c.id, qcode: 'PIL-902', topic: 'x', question: 'Already here?', guidedAnswer: 'Yes.', points: 10 });
+      const mv = await admin('/master/questions/move', { ids: [...wrong.map((q) => q.id), qs[0].id], courseId: openC.id });
+      ok(mv.moved === 2 && mv.used === 1, 'moved to another course; a question already used in a quiz stays');
+      const mv2 = await admin('/master/questions/move', { ids: (await admin(`/master/courses/${openC.id}/questions`)).questions.map((q) => q.id), courseId: c.id });
+      ok(mv2.moved === 1 && mv2.clash === 1, 'a question whose ID the other course already has stays');
+      ok((await admin(`/master/courses/${course2.id}/questions`)).questions.map((q) => q.qcode).join() === 'COM-1', 'the rest stay in their course');
+      ok((await ben('/master/questions/move', { ids: [], courseId: c.id })).code === 'FORBIDDEN', 'students cannot move questions');
+      for (const id of [course2.id, hidden.id, openC.id]) await admin('/master/courses', { id, name: 'x', archived: true });
+    }
+
     // ── Profile: nickname and photo ──
     const pr = await stu('/auth/profile', { name: 'Ana Santos', nickname: 'Ana' });
     ok(pr.ok && pr.user.nickname === 'Ana' && pr.user.name === 'Ana Santos', 'nickname saved; the full name stays');

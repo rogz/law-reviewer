@@ -276,6 +276,53 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await mp.click('#pfDrop');
     await mp.waitForFunction(() => !document.querySelector('#profileBtn img'));
     ok(true, 'removing the photo goes back to the first letter');
+    await mp.click('.dialog .x');
+
+    // ── Browse courses: a student asks to join, the quiz master approves ──
+    await call('/master/courses', { name: 'Commercial Law II', description: 'Finals review on negotiable instruments, insurance and transportation.' });
+    const sp = await ctx.newPage();
+    sp.on('pageerror', (e) => errors.push(e.message));
+    await sp.goto('/student#browse');
+    const cl2 = () => sp.locator('#browseCards .course-card', { hasText: 'Commercial Law II' });
+    await cl2().waitFor();
+    ok((await cl2().textContent()).includes('Finals review') && (await cl2().locator('[data-ask]').textContent()) === 'Ask to join', 'Browse courses lists the course with Ask to join');
+    await cl2().locator('[data-ask]').click();
+    await sp.fill('#reqMsg', 'Section B, Saturday class');
+    await sp.click('.dialog .ft button:has-text("Send request")');
+    await sp.waitForFunction(() => [...document.querySelectorAll('#browseCards .course-card')].some((c) => c.textContent.includes('Commercial Law II') && c.textContent.includes('Request sent')));
+    ok(true, 'after asking, the card says "Request sent"');
+    await sp.fill('#browseSearch', 'commercial');
+    ok((await sp.locator('#browseCards .course-card').count()) === 1, 'searching the course list');
+    await sp.fill('#browseSearch', '');
+    await sp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/browse.png' : '/dev/null' }).catch(() => {});
+
+    await mp.goto('/master#courses');
+    await mp.locator('#joinRequests').waitFor();
+    ok((await mp.textContent('#bRequests')) === '1', 'the Courses menu shows 1 request');
+    ok((await mp.textContent('#joinRequests')).includes('Section B, Saturday class'), "the quiz master sees the student's note");
+    await mp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/requests.png' : '/dev/null' }).catch(() => {});
+    await mp.click('#joinRequests [data-req="approve"]');
+    await mp.waitForFunction(() => !document.querySelector('#joinRequests'));
+    ok(true, 'approved: the request list is cleared');
+    await sp.goto('/student#quizzes'); await sp.reload();
+    await sp.locator('#tab-quizzes .panel h2', { hasText: 'Commercial Law II' }).waitFor();
+    ok(true, 'the course now shows on the student\'s quizzes page');
+    // ── Move questions uploaded into the wrong course ──
+    await mp.goto('/master#bank');
+    await mp.locator('#bRows tr').first().waitFor();
+    await mp.click('#bImport');
+    ok(await mp.locator('#csvCourse option').count() >= 2, 'the upload box says which course the questions go into');
+    await mp.click('.dialog .x');
+    await mp.fill('#bSearch', 'Dropped');
+    await mp.click('#bMove');
+    await mp.selectOption('#mvTo', { label: 'Commercial Law II' });
+    await mp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/move.png' : '/dev/null' }).catch(() => {});
+    await mp.click('.dialog .ft button:has-text("Move")');
+    await mp.waitForFunction(() => !document.querySelector('#bRows').textContent.includes('Dropped question?'));
+    await mp.selectOption('#bCourse', { label: 'Commercial Law II' });
+    await mp.waitForFunction(() => document.querySelector('#bRows').textContent.includes('Dropped question?'));
+    ok(true, 'Move to another course: the question is now in the other course');
+    await sp.close();
     await mp.close();
 
     ok(errors.length === 0, 'no script errors on the pages' + (errors.length ? ': ' + errors.join(' | ') : ''));

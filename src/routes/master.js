@@ -49,6 +49,7 @@ router.get('/overview', async (req, res) => {
       (SELECT count(*)::int FROM enrollments) AS enrolled,
       (SELECT count(*)::int FROM attempts WHERE status = 'SUBMITTED' AND submitted_at > now() - interval '7 days') AS "handedInWeek",
       (SELECT round(avg(score_pct), 1) FROM attempts WHERE status = 'SUBMITTED' AND pending = 0 AND score_pct IS NOT NULL AND submitted_at > now() - interval '30 days') AS "avgScore",
+      (SELECT count(*)::int FROM join_requests WHERE status = 'pending') AS requests,
       (SELECT count(*)::int FROM attempts WHERE status = 'IN_PROGRESS') AS "takingNow"`);
   if (n.avgScore !== null) n.avgScore = Number(n.avgScore);
   // Quizzes handed in per day, last 14 days (site time zone)
@@ -72,22 +73,26 @@ router.get('/courses', async (req, res) => {
       (SELECT count(*)::int FROM questions q WHERE q.course_id = c.id AND NOT q.archived) AS questions,
       (SELECT count(*)::int FROM questions q WHERE q.course_id = c.id AND NOT q.archived AND q.rubric_status = 'approved') AS ready,
       (SELECT count(*)::int FROM enrollments e WHERE e.course_id = c.id) AS students,
-      (SELECT count(*)::int FROM quizzes z WHERE z.course_id = c.id AND NOT z.archived) AS quizzes
+      (SELECT count(*)::int FROM quizzes z WHERE z.course_id = c.id AND NOT z.archived) AS quizzes,
+      (SELECT count(*)::int FROM join_requests r WHERE r.course_id = c.id AND r.status = 'pending') AS requests
     FROM courses c ORDER BY c.archived, c.name`);
   res.json({ ok: true, courses: rows.map((c) => ({ id: c.id, name: c.name, description: c.description, joinCode: c.join_code, archived: c.archived,
-    questions: c.questions, ready: c.ready, students: c.students, quizzes: c.quizzes })) });
+    questions: c.questions, ready: c.ready, students: c.students, quizzes: c.quizzes, listed: c.listed, joinMode: c.join_mode, requests: c.requests })) });
 });
 
 router.post('/courses', async (req, res) => {
   const b = req.body || {};
   const name = str(b.name, 160);
   if (!name) throw fail(400, 'NAME', 'Give the course a name.');
+  const joinMode = b.joinMode === 'open' ? 'open' : 'request';
   if (b.id) {
     await getCourse(b.id);
-    await db.query('UPDATE courses SET name = $2, description = $3, archived = $4 WHERE id = $1', [b.id, name, str(b.description, 2000), bool(b.archived, false)]);
+    await db.query('UPDATE courses SET name = $2, description = $3, archived = $4, listed = $5, join_mode = $6 WHERE id = $1',
+      [b.id, name, str(b.description, 2000), bool(b.archived, false), bool(b.listed, true), joinMode]);
     return res.json({ ok: true, id: b.id });
   }
-  const c = await db.one('INSERT INTO courses (name, description, join_code) VALUES ($1, $2, $3) RETURNING id', [name, str(b.description, 2000), await uniqueJoinCode()]);
+  const c = await db.one('INSERT INTO courses (name, description, join_code, listed, join_mode) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+    [name, str(b.description, 2000), await uniqueJoinCode(), bool(b.listed, true), joinMode]);
   res.json({ ok: true, id: c.id });
 });
 
@@ -103,6 +108,36 @@ router.get('/courses/:id/students', async (req, res) => {
   const rows = await db.many(`SELECT u.id, u.name, u.email, u.student_no, u.school, e.created_at FROM enrollments e JOIN users u ON u.id = e.user_id
     WHERE e.course_id = $1 ORDER BY u.name`, [req.params.id]);
   res.json({ ok: true, students: rows });
+});
+
+// Students asking to join (waiting ones first, then the last 30 decided)
+router.get('/join-requests', async (req, res) => {
+  const rows = await db.many(`SELECT r.course_id, r.user_id, r.status, r.message, r.created_at, r.decided_at, c.name AS course,
+      u.name, u.nickname, u.email, u.student_no, u.school, u.avatar_at, d.name AS decided_by
+    FROM join_requests r JOIN courses c ON c.id = r.course_id JOIN users u ON u.id = r.user_id LEFT JOIN users d ON d.id = r.decided_by
+    ORDER BY (r.status = 'pending') DESC, coalesce(r.decided_at, r.created_at) DESC LIMIT 200`);
+  const pending = rows.filter((r) => r.status === 'pending');
+  const decided = rows.filter((r) => r.status !== 'pending').slice(0, 30);
+  res.json({ ok: true, requests: [...pending, ...decided].map((r) => ({ courseId: r.course_id, userId: r.user_id, status: r.status, message: r.message,
+    createdAt: r.created_at, decidedAt: r.decided_at, decidedBy: r.decided_by, course: r.course, name: r.name, nickname: r.nickname, email: r.email,
+    studentNo: r.student_no, school: r.school, avatarUrl: auth.avatarUrl({ id: r.user_id, avatar_at: r.avatar_at }) })) });
+});
+
+router.post('/join-requests', async (req, res) => {
+  const b = req.body || {};
+  const approve = b.action === 'approve';
+  if (!approve && b.action !== 'decline') throw fail(400, 'ACTION', 'Unknown action.');
+  const list = Array.isArray(b.items) ? b.items.slice(0, 500) : [];
+  let n = 0;
+  for (const it of list) {
+    if (!isUuid(it.courseId) || !isUuid(it.userId)) continue;
+    const r = await db.one(`UPDATE join_requests SET status = $3, decided_at = now(), decided_by = $4
+      WHERE course_id = $1 AND user_id = $2 AND status = 'pending' RETURNING course_id`, [it.courseId, it.userId, approve ? 'approved' : 'declined', req.user.id]);
+    if (!r) continue;
+    if (approve) await db.query('INSERT INTO enrollments (course_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [it.courseId, it.userId]);
+    n++;
+  }
+  res.json({ ok: true, done: n });
 });
 
 router.post('/courses/:id/remove-student', async (req, res) => {
@@ -224,6 +259,24 @@ router.post('/courses/:id/import', express.json({ limit: '10mb' }), async (req, 
     }
   }
   res.json({ ok: true, added, updated, skipped: items.length - good.length });
+});
+
+// Move questions to another course (e.g. a CSV uploaded into the wrong course). Questions someone already answered in a quiz
+// stay, so old results keep their course; so does a question whose ID the other course already uses.
+router.post('/questions/move', async (req, res) => {
+  const b = req.body || {};
+  const to = await getCourse(b.courseId);
+  const ids = (Array.isArray(b.ids) ? b.ids : []).filter(isUuid).slice(0, 2000);
+  let moved = 0, used = 0, clash = 0;
+  for (const id of ids) {
+    const q = await db.one('SELECT id, course_id, qcode FROM questions WHERE id = $1', [id]);
+    if (!q || q.course_id === to.id) continue;
+    if (await db.one('SELECT 1 FROM answers WHERE question_id = $1 LIMIT 1', [id])) { used++; continue; }
+    if (await db.one('SELECT 1 FROM questions WHERE course_id = $1 AND qcode = $2', [to.id, q.qcode])) { clash++; continue; }
+    await db.query('UPDATE questions SET course_id = $2, updated_at = now() WHERE id = $1', [id, to.id]);
+    moved++;
+  }
+  res.json({ ok: true, moved, used, clash });
 });
 
 router.get('/courses/:id/questions.csv', async (req, res) => {

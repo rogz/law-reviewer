@@ -15,7 +15,7 @@ router.get('/me', async (req, res) => {
 
 // The courses offered, for the home page (names only)
 router.get('/courses', async (req, res) => {
-  const rows = await db.many('SELECT name FROM courses WHERE NOT archived ORDER BY name');
+  const rows = await db.many('SELECT name FROM courses WHERE NOT archived AND listed ORDER BY name');
   res.json({ ok: true, courses: rows.map((r) => r.name) });
 });
 

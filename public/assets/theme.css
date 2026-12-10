@@ -116,10 +116,15 @@ table.list tr:hover td { background: #fcf9f9; }
 .tag.ok { background: var(--ok-bg); color: var(--ok); }
 .tag.bad { background: var(--bad-bg); color: var(--bad); }
 .tag.warn { background: var(--warn-bg); color: var(--warn); }
+.course-card { display: flex; flex-direction: column; }
+.course-card .desc { margin: 6px 0 8px; font-size: 14px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.course-card .foot { margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.req-list td { vertical-align: top; }
 .pf-photo { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
 .pf-photo .avatar-img { box-shadow: 0 0 0 1px var(--line, #e5dada); }
 .sidenav .me .me-av { display: block; margin-bottom: 8px; }
 .sidenav .me .me-av .avatar-img { display: flex; }
+.sidenav .me .me-av .avatar-img.initial { background: #f3dfe2; color: var(--bar); }
 .user-cell { display: flex; align-items: center; gap: 10px; }
 img.av { object-fit: cover; }
 .approve-box { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line, #e5dada); background: #faf7f7; }
@@ -214,7 +219,8 @@ a.btn, .sidenav a, .brand, .topbar a, .card a.btn { text-decoration: none; }
 .topbar nav a:hover, .topbar .menu-btn:hover, .topbar nav a.on { background: none; text-decoration: underline; text-decoration-color: #fff; text-underline-offset: 6px; }
 .topbar #signOut { align-self: stretch; background: var(--red); padding: 0 22px; margin-left: 10px; }
 .topbar #signOut:hover { background: #c20e24; text-decoration: none; }
-.avatar-img.initial { background: #fff; color: var(--bar); }
+.topbar .avatar-img.initial { background: #fff; color: var(--bar); }
+.avatar-img.initial { background: #f3dfe2; color: var(--bar); }
 
 /* Panels and cards: flat, square, thin rules */
 .panel, .sidenav, .stat, .card, .dialog, .note, .tag, .btn, input, select, textarea, .answer-box, .alac .part, .code-box { border-radius: 0 !important; }
@@ -242,6 +248,7 @@ a.btn, .sidenav a, .brand, .topbar a, .card a.btn { text-decoration: none; }
 .sidenav a .badge { margin-left: auto; }
 .sidenav a[data-tab="home"], [data-ico="home"] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='7' height='7'/><rect x='14' y='3' width='7' height='7'/><rect x='3' y='14' width='7' height='7'/><rect x='14' y='14' width='7' height='7'/></svg>"); }
 .sidenav a[data-tab="courses"], [data-ico="courses"] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z'/><path d='M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5'/></svg>"); }
+.sidenav a[data-tab="browse"], [data-ico="browse"] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M15.5 8.5l-2 5-5 2 2-5z'/></svg>"); }
 .sidenav a[data-tab="bank"], [data-ico="bank"] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M8 6h13M8 12h13M8 18h13'/><path d='M3.5 6h.01M3.5 12h.01M3.5 18h.01'/></svg>"); }
 .sidenav a[data-tab="quizzes"], [data-ico="quizzes"] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M12 20h9'/><path d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'/></svg>"); }
 .sidenav a[data-tab="results"], [data-ico="results"] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M4 20V10M10 20V4M16 20v-7M22 20H2'/></svg>"); }
