@@ -185,7 +185,7 @@ router.post('/start', async (req, res) => {
   const sb = await sebInfo(req, q);
   if (sb.required && !sb.ok) throw fail(403, 'SEB_REQUIRED', 'This quiz must be taken in Safe Exam Browser. Click "Open in Safe Exam Browser" on the quiz page.');
   const pool = await quizCore.pool(q);
-  const picked = quizCore.draw(q, pool);
+  const picked = quizCore.draw(q, pool, await quizCore.seenBy(req.user.id, q.course_id));
   if (!picked.length) throw fail(400, 'EMPTY', 'This quiz has no questions ready yet. Tell your quiz master.');
   let deadline = q.time_limit_min > 0 ? new Date(Date.now() + q.time_limit_min * 60000) : null;
   if (q.closes_at && (!deadline || new Date(q.closes_at) < deadline)) deadline = new Date(q.closes_at);

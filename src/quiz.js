@@ -25,19 +25,37 @@ async function pool(quiz) {
   return topics.length ? rows.filter((r) => topics.includes(normTopic(r.topic))) : rows;
 }
 
-/** Draws one student's questions: per topic when topic counts are set, else draw_count from the whole pool. */
-function draw(quiz, rows) {
+/**
+ * Draws one student's questions: per topic when topic counts are set, else draw_count from the whole pool.
+ * seen (optional) = Map question id → { n: times this student already got it (any quiz of the course), last: when }.
+ * Questions they never got come first, then the ones they got fewest times, then the ones they got longest ago;
+ * the rest is random. So a retake gets new questions as long as the bank has them.
+ */
+function draw(quiz, rows, seen) {
+  const s = seen || new Map();
+  const freshest = (list) => shuffle(list.slice()).sort((a, b) => {
+    const x = s.get(a.id) || { n: 0, last: 0 }, y = s.get(b.id) || { n: 0, last: 0 };
+    return x.n - y.n || x.last - y.last;
+  });
   const counts = quiz.topic_counts || {};
   const keys = Object.keys(counts).filter((k) => Number(counts[k]) > 0);
   let picked;
   if (keys.length) {
     picked = [];
-    for (const k of keys) picked.push(...shuffle(rows.filter((r) => normTopic(r.topic) === normTopic(k))).slice(0, Number(counts[k])));
+    for (const k of keys) picked.push(...freshest(rows.filter((r) => normTopic(r.topic) === normTopic(k))).slice(0, Number(counts[k])));
   } else {
     const n = Number(quiz.draw_count) > 0 ? Number(quiz.draw_count) : rows.length;
-    picked = shuffle(rows.slice()).slice(0, n);
+    picked = freshest(rows).slice(0, n);
   }
   return shuffle(picked);
+}
+
+/** How often (and when last) a student already got each question of a course, for draw(). */
+async function seenBy(userId, courseId) {
+  const rows = await db.many(`SELECT an.question_id AS id, count(*)::int AS n, max(a.started_at) AS last
+    FROM answers an JOIN attempts a ON a.id = an.attempt_id JOIN quizzes q ON q.id = a.quiz_id
+    WHERE a.user_id = $1 AND q.course_id = $2 GROUP BY an.question_id`, [userId, courseId]);
+  return new Map(rows.map((r) => [r.id, { n: r.n, last: new Date(r.last).getTime() }]));
 }
 
 /** Planned questions per student (for the quiz list). */
@@ -88,4 +106,4 @@ function publicQuiz(q) {
 /** Results can be seen by the student: released, or released at once. */
 const resultsVisible = (q) => q.release_mode === 'immediate' || q.released;
 
-module.exports = { windowStatus, pool, draw, plannedCount, cleanQuiz, publicQuiz, resultsVisible, normTopic };
+module.exports = { windowStatus, pool, draw, plannedCount, cleanQuiz, publicQuiz, resultsVisible, normTopic, seenBy };

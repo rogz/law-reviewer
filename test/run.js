@@ -497,6 +497,41 @@ function client(base) {
       delete process.env.PAYMONGO_SECRET_KEY;
     }
 
+    // ── Retakes get new questions first ──
+    {
+      const quizCore = require('../src/quiz');
+      const rows = [1, 2, 3, 4, 5, 6].map((i) => ({ id: 'q' + i, topic: i <= 3 ? 'A' : 'B' }));
+      const seen = new Map([['q1', { n: 2, last: 1 }], ['q2', { n: 1, last: 5 }], ['q3', { n: 1, last: 2 }], ['q4', { n: 1, last: 1 }]]);
+      let okAll = true;
+      for (let i = 0; i < 30; i++) {
+        const ids = quizCore.draw({ draw_count: 3 }, rows, seen).map((r) => r.id).sort().join();
+        if (ids !== 'q4,q5,q6') okAll = false; // q5, q6 never seen; then q4 (seen once, longest ago)
+      }
+      ok(okAll, 'draw: never-seen questions first, then the one seen once longest ago');
+      const byTopic = quizCore.draw({ topic_counts: { A: 1, B: 1 } }, rows, seen).map((r) => r.id).sort().join();
+      ok(/^q3,q[56]$/.test(byTopic), 'per-topic draws also prefer questions not seen (or seen least, longest ago)');
+
+      const rc = await admin('/master/courses', { name: 'Retake course' });
+      const csv = 'QuestionID,Topic,Question,GuidedAnswer,Points\n' + [1, 2, 3, 4, 5, 6].map((i) => `R-${i},T,Question ${i}?,Answer ${i}.,10`).join('\n') + '\n';
+      await admin(`/master/courses/${rc.id}/import`, { csv, save: true });
+      for (const q of (await admin(`/master/courses/${rc.id}/questions`)).questions) {
+        const g = await admin(`/master/questions/${q.id}/rubric/generate`, {});
+        await admin(`/master/questions/${q.id}/rubric`, { rubric: g.rubric, approve: true });
+      }
+      const rq = await admin('/master/quizzes', { courseId: rc.id, title: 'Retake quiz', drawCount: 2, maxAttempts: 0, published: true });
+      const got = [];
+      for (let i = 0; i < 4; i++) {
+        const st = await admin('/student/start', { quizId: rq.id });
+        const a = (await admin('/student/attempt/' + st.attemptId)).attempt;
+        got.push(a.questions.map((x) => x.question).sort());
+        await admin('/master/attempts/' + st.attemptId + '/hand-in', {});
+      }
+      const first3 = got.slice(0, 3).flat();
+      ok(new Set(first3).size === 6, 'three tries of 2 questions from a bank of 6: all 6 different');
+      ok(got[3].every((x) => got[0].includes(x)), 'the 4th try starts over with the ones seen longest ago');
+      await admin('/master/courses', { id: rc.id, name: 'Retake course', archived: true });
+    }
+
     // ── Profile: nickname and photo ──
     const pr = await stu('/auth/profile', { name: 'Ana Santos', nickname: 'Ana' });
     ok(pr.ok && pr.user.nickname === 'Ana' && pr.user.name === 'Ana Santos', 'nickname saved; the full name stays');

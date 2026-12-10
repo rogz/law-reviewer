@@ -561,7 +561,7 @@
       const byTopic = Object.keys(v.topicCounts || {}).length > 0;
       $('#zPool', ov).innerHTML = `<p style="margin:0 0 8px">${qs.length} question${qs.length === 1 ? '' : 's'} with an approved rubric in the bank${notReady ? ` <span class="muted">(${notReady} more without an approved rubric are not drawn)</span>` : ''}.</p>
         <div class="field" style="max-width:260px" id="zDrawBox"><label for="zDraw">Questions per student</label><input type="number" id="zDraw" min="1" value="${esc(v.drawCount)}">
-          <div class="hint">Drawn at random for each student, e.g. 5, 10 or 20.</div></div>
+          <div class="hint">Drawn at random for each student, e.g. 5, 10 or 20. On a retake, a student gets questions they haven't had yet first (from any quiz of this course), until the bank runs out.</div></div>
         <label class="check"><input type="checkbox" id="zByTopic"${byTopic ? ' checked' : ''}> Choose how many come from each topic</label>
         <table class="list" style="max-width:520px"><thead><tr><th>Topic</th><th>In bank</th><th id="zColHead">${byTopic ? 'Per student' : 'Use'}</th></tr></thead><tbody>
         ${Object.entries(topics).sort().map(([t, n]) => { const key = t === '(no topic)' ? '' : t; return `<tr><td>${esc(t)}</td><td class="num">${n}</td>

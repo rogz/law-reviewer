@@ -115,6 +115,9 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   The upload box has a course picker ("Add the questions to this course"): the owner once uploaded the PIL CSV into Commercial Law.
   **Move to another course** (`POST /master/questions/move`) moves the questions in the list (after search / topic / rubric filters);
   questions already answered in a quiz, or whose ID the other course already uses, stay.
+- **New questions on retakes** (owner asked, Dec 2026): `quiz.draw(quiz, pool, seen)` with `quiz.seenBy(userId, courseId)` (from the
+  student's answers in any quiz of the course): never-seen questions first, then fewest times seen, then seen longest ago; random among
+  equals. Also per topic. When every question has been seen, it starts over with the oldest. Deleting a try forgets its questions.
 - **Quizzes**: course, title, instructions, questions per student or per-topic counts, topic filter, time limit, opens/closes,
   tries per student (each try draws new questions), warnings allowed (0–10) and after them: hand in / void / record only,
   copy-paste off, show guided answer, release scores immediately or manually, published, archive, delete (only if no attempts).
