@@ -142,6 +142,10 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   (hidden once all 5 steps are done), and "Needs your attention". Owner asked for it to look less plain.
 - **Pages**: `/` home (editorial MIT-style, public course list), `/student`, `/quiz?id=`, `/result?id=`, `/master` (#home, #courses,
   #bank, #quizzes, #results, #review, #ai, #users, #settings).
+- **Teaser video** (owner asked, Dec 2026, like Exam Wizard's): "See it in one minute" on the home page, `public/assets/teaser.mp4`
+  (~65 s, H.264, no sound, poster `teaser.webp`; plays muted while on screen, stops if the visitor pauses it). Recorded from the real
+  pages by `node tools/teaser-video.js` (needs ffmpeg) with made-up names, two demo PIL questions written for it and a stand-in AI:
+  bank → AI rubrics → check and verify → student quiz in ALAC → result (score, ALAC, key points, feedback). Re-record when those screens change.
 
 ## Code
 - Node 22, Express 5, `pg`; PGlite (optional dependency) when `DATABASE_URL` is empty (`./data`). With PGlite never call

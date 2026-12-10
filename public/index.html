@@ -90,6 +90,13 @@
   </div>
 </section>
 
+<section class="section" id="tour" aria-labelledby="tourH">
+  <h2 id="tourH">See it in one minute</h2>
+  <div class="teaser-box"><video class="teaser" src="/assets/teaser.mp4" poster="/assets/teaser.webp" width="1280" height="720" muted loop playsinline controls preload="none"
+    aria-label="A one-minute tour: a quiz master uploads bar questions with guided answers, the AI drafts a rubric, the quiz master checks and verifies it; a student takes a quiz, writes essays in ALAC form and hands in; the result shows the score, the ALAC scores, the key points made or missed, and feedback."></video></div>
+  <p class="small muted" style="margin-top:8px">From rubric to graded essay: what quiz masters and students see. All names in the video are made up.</p>
+</section>
+
 <section class="section quote" style="padding-top:40px">
   <p>Every answer is graded against your quiz master's <span>guided answer</span>, and your quiz master can review any grade you question.</p>
 </section>
@@ -123,6 +130,22 @@
     try { const r = await api('/auth/register', { name: $('#upName').value, email: $('#upEmail').value, password: $('#upPw').value, joinCode: $('#upCode').value }); go(r.user); } catch (err) { toast(err.message, true); }
   };
 })();
+</script>
+<script>
+  // the tour video plays (muted) while it is on screen, unless the visitor paused it
+  (function () {
+    var vids = document.querySelectorAll('video.teaser');
+    if (!('IntersectionObserver' in window)) return;
+    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        var v = e.target;
+        if (e.isIntersecting && e.intersectionRatio > 0.5) { if (!reduce && !v.dataset.stopped) { v.preload = 'auto'; var p = v.play(); if (p && p.catch) p.catch(function () {}); } }
+        else if (!v.paused) { v._auto = true; v.pause(); }
+      });
+    }, { threshold: [0, 0.5, 1] });
+    vids.forEach(function (v) { io.observe(v); v.addEventListener('pause', function () { if (v._auto) { v._auto = false; return; } v.dataset.stopped = '1'; }); v.addEventListener('play', function () { delete v.dataset.stopped; }); });
+  })();
 </script>
 </body>
 </html>

@@ -135,6 +135,7 @@ table.list tr:hover td { background: #fcf9f9; }
 .course-card .desc { margin: 6px 0 8px; font-size: 14px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .course-card .foot { margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .req-list td { vertical-align: top; }
+.teaser-box video { display: block; width: 100%; height: auto; border: 1px solid var(--line); background: #111; }
 .shop-cols.two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .shop-col h3 { margin: 4px 0 8px; }
 .shop { display: grid; gap: 12px; }
