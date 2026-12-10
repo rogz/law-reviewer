@@ -142,10 +142,14 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   (hidden once all 5 steps are done), and "Needs your attention". Owner asked for it to look less plain.
 - **Pages**: `/` home (editorial MIT-style, public course list), `/student`, `/quiz?id=`, `/result?id=`, `/master` (#home, #courses,
   #bank, #quizzes, #results, #review, #ai, #users, #settings).
-- **Teaser video** (owner asked, Dec 2026, like Exam Wizard's): "See it in one minute" on the home page, `public/assets/teaser.mp4`
-  (~65 s, H.264, no sound, poster `teaser.webp`; plays muted while on screen, stops if the visitor pauses it). Recorded from the real
-  pages by `node tools/teaser-video.js` (needs ffmpeg) with made-up names, two demo PIL questions written for it and a stand-in AI:
-  bank → AI rubrics → check and verify → student quiz in ALAC → result (score, ALAC, key points, feedback). Re-record when those screens change.
+- **Teaser video** (owner asked, Dec 2026, "similar to" the Exam Wizard teaser they sent): "See it in one minute" on the home page,
+  `public/assets/teaser.mp4` (64 s, 1280×720, with music; poster `teaser.webp`; plays muted while on screen, sound with the speaker
+  button). Style: moving maroon background, pill tag + headline with a gold (quiz masters) or teal (students) accent word + 2–3 points
+  on the left, the real page in a browser frame on the right with a camera zoom and a highlight ring, section cards, logo intro/outro.
+  Made by `node tools/teaser-video.js [--hq]` (ffmpeg, python3 + numpy, Playwright): demo data and stand-in AI (`tools/teaser-demo.js`,
+  made-up names, questions written for it), screenshots at 2×, every frame drawn at 1920×1080/30 fps; original music synthesized by
+  `tools/teaser-music.py` (96 BPM, scenes change on its bars; drums rest under the students card). `--hq` also writes a 1080p copy
+  for sharing (not in the repo). Re-make it when those pages change.
 
 ## Code
 - Node 22, Express 5, `pg`; PGlite (optional dependency) when `DATABASE_URL` is empty (`./data`). With PGlite never call
