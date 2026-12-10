@@ -150,6 +150,10 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   made-up names, questions written for it), screenshots at 2×, every frame drawn at 1920×1080/30 fps; original music synthesized by
   `tools/teaser-music.py` (96 BPM, scenes change on its bars; drums rest under the students card). `--hq` also writes a 1080p copy
   for sharing (not in the repo). Re-make it when those pages change.
+- **Student guide PDF** (owner asked, Dec 2026: walk takers through signing up, joining a course, taking a quiz and getting a grade,
+  in the site's look, "as if talking to a grade schooler"): 10 A4 pages, maroon cover, numbered steps with real screenshots (yellow box =
+  where to click), ALAC explained, key-point legend, "Words to know". Made by `node tools/student-guide.js out.pdf` (Playwright, demo data,
+  stand-in AI, made-up names); the PDF is shared by the owner, not stored in the repo. Re-make it when the student pages change.
 
 ## Code
 - Node 22, Express 5, `pg`; PGlite (optional dependency) when `DATABASE_URL` is empty (`./data`). With PGlite never call
