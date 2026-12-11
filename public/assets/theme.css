@@ -409,3 +409,21 @@ body.drop-page #main { outline: 3px dashed var(--red); outline-offset: 6px; }
 .storage .st-parts { list-style: none; margin: 0; padding: 0; font-size: 13px; }
 .storage .st-parts li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-top: 1px solid var(--line-soft); color: var(--muted); }
 .storage .st-parts b { color: var(--text); font-weight: 600; }
+/* Printing (result page): no menus or buttons, colors kept, the student's name on top */
+.print-only { display: none; }
+@media print {
+  @page { margin: 14mm 12mm; }
+  .topbar, .no-print, button, .btn, [data-flag], details > summary { display: none !important; }
+  .print-only { display: block !important; }
+  .print-brand { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--primary); font-weight: 700; margin-bottom: 6px; }
+  html, body { background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  main.wrap { max-width: none !important; padding: 0 !important; margin: 0 !important; }
+  .panel { box-shadow: none !important; break-inside: auto; margin-bottom: 10px; }
+  .panel .hd, .meter, .qtext, .note, li, .answer-box.guided { break-inside: avoid; }
+  h1, h2, h3, .hd { break-after: avoid; }
+  .kp { display: block; } .kp li { margin-bottom: 6px; }
+  /* flex and grid columns can overlap where a page breaks: plain blocks on paper */
+  #out, #out .stack { display: block !important; } #out .stack > * + *, #out > * + * { margin-top: 12px; }
+}
+

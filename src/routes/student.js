@@ -136,9 +136,9 @@ router.post('/courses/:id/cancel-request', async (req, res) => {
 async function myAttempt(req, id) {
   if (!isUuid(id)) throw fail(404, 'NOT_FOUND', 'Quiz attempt not found.');
   const a = await db.one(
-    `SELECT a.*, q.title, q.instructions, q.focus_warnings AS allowed_warnings, q.focus_action, q.block_copy_paste, q.time_limit_min,
+    `SELECT a.*, u.name AS student_name, q.title, q.instructions, q.focus_warnings AS allowed_warnings, q.focus_action, q.block_copy_paste, q.time_limit_min,
             q.show_guided, q.release_mode, q.released, q.course_id, c.name AS course_name
-       FROM attempts a JOIN quizzes q ON q.id = a.quiz_id JOIN courses c ON c.id = q.course_id
+       FROM attempts a JOIN users u ON u.id = a.user_id JOIN quizzes q ON q.id = a.quiz_id JOIN courses c ON c.id = q.course_id
       WHERE a.id = $1`, [id]);
   if (!a || (a.user_id !== req.user.id && !auth.isStaff(req.user))) throw fail(404, 'NOT_FOUND', 'Quiz attempt not found.');
   return a;
@@ -310,7 +310,7 @@ router.get('/result/:id', async (req, res) => {
   res.json({
     ok: true,
     result: {
-      id: a.id, title: a.title, courseName: a.course_name, status: a.status, endReason: a.end_reason, startedAt: a.started_at,
+      id: a.id, title: a.title, courseName: a.course_name, studentName: a.student_name, status: a.status, endReason: a.end_reason, startedAt: a.started_at,
       submittedAt: a.submitted_at, focusWarnings: a.focus_warnings, leftCount: a.left_count, visible, pending: a.pending,
       scorePct: visible && a.score_pct !== null ? Number(a.score_pct) : null,
       pointsEarned: visible && a.points_earned !== null ? Number(a.points_earned) : null,

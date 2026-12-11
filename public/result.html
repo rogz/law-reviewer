@@ -31,7 +31,7 @@
         <div><b class="small">Your answer</b><div class="answer-box" style="margin-top:4px">${a.answer.trim() ? esc(a.answer) : '<span class="muted">(no answer)</span>'}</div></div>
         ${a.masterComment ? `<div class="note ok"><b>Your quiz master:</b> ${esc(a.masterComment)}</div>` : ''}
         ${a.grading ? gradingHtml(a.grading, { staff }) : ''}
-        ${a.guidedAnswer ? `<details><summary style="cursor:pointer;font-weight:600">Show the guided answer</summary><div class="answer-box guided" style="margin-top:8px">${esc(a.guidedAnswer)}</div></details>` : ''}
+        ${a.guidedAnswer ? `<details><summary style="cursor:pointer;font-weight:600">Show the guided answer</summary><b class="small print-only">Guided answer</b><div class="answer-box guided" style="margin-top:8px">${esc(a.guidedAnswer)}</div></details>` : ''}
         ${!staff && a.gradeStatus === 'done' ? (a.flagged ? `<div class="small muted">You asked your quiz master to check this grade${a.flagNote ? ': “' + esc(a.flagNote) + '”' : ''}.</div>`
           : `<div><button class="btn small" data-flag="${a.position}">Ask my quiz master to check this grade</button></div>`) : ''}
       </div></div>`;
@@ -43,7 +43,10 @@
     const staff = me.user.role !== 'student';
     const head = `<div class="panel"><div class="bd">
       <div class="row" style="justify-content:space-between;align-items:flex-start">
-        <div><h1 style="margin-bottom:4px">${esc(r.title)}</h1><div class="muted">${esc(r.courseName)} · handed in ${esc(fmtDate(r.submittedAt || r.startedAt))}</div>
+        <div><div class="print-only print-brand">${esc(document.title.split(' · ').pop())} · Quiz result</div>
+          <h1 style="margin-bottom:4px">${esc(r.title)}</h1>
+          ${r.studentName ? `<div class="print-only"><b>${esc(r.studentName)}</b></div>` : ''}
+          <div class="muted">${esc(r.courseName)} · handed in ${esc(fmtDate(r.submittedAt || r.startedAt))}</div>
           ${r.endReason ? `<div class="small muted">${esc(r.endReason)}</div>` : ''}
           ${r.focusWarnings || r.leftCount ? `<div class="small muted">Left the quiz page ${r.leftCount}× (warnings: ${r.focusWarnings})</div>` : ''}</div>
         <div style="text-align:right">${r.status === 'VOIDED' ? '<span class="tag bad" style="font-size:14px">Voided</span>'
@@ -52,12 +55,15 @@
       </div>
       ${r.pending ? `<div class="note info" style="margin-top:12px">Grading ${r.pending} answer${r.pending === 1 ? '' : 's'}… this page updates by itself.${r.scorePct !== null ? ' The score above counts only what is graded so far.' : ''}</div>` : ''}
       ${!r.visible && r.status !== 'VOIDED' ? '<div class="note info" style="margin-top:12px">Your quiz master will release the scores and feedback later.</div>' : ''}
-      <div class="row" style="margin-top:12px"><a class="btn" href="${staff ? 'javascript:history.back()' : '/student#results'}">← Back</a><button class="btn" onclick="print()">Print</button></div>
+      <div class="row no-print" style="margin-top:12px"><a class="btn" href="${staff ? 'javascript:history.back()' : '/student#results'}">← Back</a><button class="btn" onclick="print()">Print</button></div>
     </div></div>`;
     $('#out').innerHTML = head + r.answers.map((a) => answerHtml(a, staff)).join('');
     document.querySelectorAll('[data-flag]').forEach((b) => { b.onclick = () => flag(Number(b.dataset.flag)); });
     clearTimeout(timer);
     if (r.pending) timer = setTimeout(() => load().catch(() => {}), 5000);
+    // Printing: open the guided answers so they are on paper too, then fold them back
+    window.onbeforeprint = () => document.querySelectorAll('#out details:not([open])').forEach((d) => { d.open = true; d.dataset.printOpened = '1'; });
+    window.onafterprint = () => document.querySelectorAll('#out details[data-print-opened]').forEach((d) => { d.open = false; delete d.dataset.printOpened; });
   }
 
   function flag(position) {

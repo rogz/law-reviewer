@@ -154,6 +154,10 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   made-up names, questions written for it), screenshots at 2×, every frame drawn at 1920×1080/30 fps; original music synthesized by
   `tools/teaser-music.py` (96 BPM, scenes change on its bars; drums rest under the students card). `--hq` also writes a 1080p copy
   for sharing (not in the repo). Re-make it when those pages change.
+- **Printing a result** (owner asked, Dec 2026, "can students print their results?"): the result page's Print button (or Ctrl+P)
+  gives a clean printout: print styles in `theme.css` hide the menu and buttons, keep the colors of the bars, put the site name and
+  the student's name on top (`studentName` from `/student/result/:id`), and use plain blocks (grid/flex overlap at page breaks in
+  Chrome); `beforeprint` opens the guided answers (only when the quiz shows them) and `afterprint` folds them back.
 - **Storage monitor** (owner asked, Dec 2026: "monitor the site storage usage"): everything (questions, answers, photos, course
   pictures) lives in the Neon database, so that is what fills up; the server disk only holds the app. `src/storage.js`, `GET
   /master/storage` (admins): database size vs Site settings "Database size limit (MB)" (`storageLimitMb`, default 512 = Neon free

@@ -164,6 +164,16 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     ok(/10 \/ 10/.test(out), 'result: full marks on the complete answer');
     ok(out.includes('Show the guided answer'), 'result: guided answer offered');
 
+    // ── Printing a result: no buttons, the student's name, guided answers opened ──
+    await page.evaluate(() => window.onbeforeprint && window.onbeforeprint());
+    await page.emulateMedia({ media: 'print' });
+    ok(await page.locator('#out .btn').first().isHidden() && await page.locator('.topbar').isHidden(), 'print: no menu or buttons on paper');
+    ok(await page.locator('#out .print-only b').first().isVisible(), "print: the student's name is on top");
+    ok(await page.locator('#out details[open] .answer-box.guided').first().isVisible(), 'print: the guided answer is opened');
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => window.onafterprint && window.onafterprint());
+    ok(!(await page.locator('#out details[open]').count()), 'after printing, the guided answers fold back');
+
     // ── Retake: choose the same questions as the last try ──
     await call('/master/quizzes', { id: quiz.id, courseId: course.id, title: 'Warnings quiz', drawCount: 2, timeLimitMin: 30, focusWarnings: 2, focusAction: 'submit', blockCopyPaste: true, maxAttempts: 0, published: true });
     const qids = (id) => db.many('SELECT question_id FROM answers WHERE attempt_id = $1 ORDER BY position', [id]).then((r) => r.map((x) => x.question_id).join());
