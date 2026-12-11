@@ -37,8 +37,9 @@
   .steps3 h3 { font-size: 20px; margin-bottom: 6px; }
   .steps3 p { margin: 0; color: var(--muted); line-height: 1.5; }
 
-  .quote { border-top: 1px solid #000; }
-  .quote p { font-size: clamp(22px, 2.6vw, 32px); line-height: 1.25; font-weight: 700; letter-spacing: -0.025em; max-width: 30ch; margin: 0; }
+  .quote { text-align: center; padding-bottom: 80px; }
+  .quote::before { content: ''; display: block; width: 64px; height: 3px; background: var(--red); margin: 0 auto 28px; }
+  .quote p { font-size: clamp(22px, 2.6vw, 32px); line-height: 1.25; font-weight: 700; letter-spacing: -0.025em; max-width: 34ch; margin: 0 auto; text-wrap: balance; }
   .quote p span { text-decoration: underline; text-decoration-color: var(--red); text-underline-offset: 6px; text-decoration-thickness: 2px; }
 
   footer.site { background: #000; color: #fff; }
