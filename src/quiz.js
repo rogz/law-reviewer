@@ -58,6 +58,19 @@ async function seenBy(userId, courseId) {
   return new Map(rows.map((r) => [r.id, { n: r.n, last: new Date(r.last).getTime() }]));
 }
 
+/**
+ * The questions of the student's last finished try of this quiz that are still in the pool, in the same order (for "Same
+ * questions as my last try"). Empty when there was no earlier try or none of its questions is still available.
+ */
+async function lastSet(userId, quizId, rows) {
+  const last = await db.one(`SELECT id FROM attempts WHERE quiz_id = $1 AND user_id = $2 AND status <> 'IN_PROGRESS'
+    ORDER BY started_at DESC LIMIT 1`, [quizId, userId]);
+  if (!last) return [];
+  const ids = (await db.many('SELECT question_id FROM answers WHERE attempt_id = $1 ORDER BY position', [last.id])).map((r) => r.question_id);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
+}
+
 /** Planned questions per student (for the quiz list). */
 function plannedCount(quiz, poolRows) {
   const counts = quiz.topic_counts || {};
@@ -118,4 +131,4 @@ function publicQuiz(q) {
 /** Results can be seen by the student: released, or released at once. */
 const resultsVisible = (q) => q.release_mode === 'immediate' || q.released;
 
-module.exports = { creditCost, windowStatus, pool, draw, plannedCount, cleanQuiz, publicQuiz, resultsVisible, normTopic, seenBy };
+module.exports = { creditCost, windowStatus, pool, draw, plannedCount, cleanQuiz, publicQuiz, resultsVisible, normTopic, seenBy, lastSet };

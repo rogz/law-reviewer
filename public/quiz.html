@@ -47,6 +47,11 @@
         <li><b>Your answers are saved as you type.</b> If your browser closes, open the quiz again to continue (the timer keeps running).</li>
         <li><b>Write in ALAC form:</b> Answer, Legal basis, Application, Conclusion. You are graded against the guided answer.</li>
       </ul>
+      <div class="setpick" id="rSet" hidden>
+        <h3>Which questions?</h3>
+        <label class="check"><input type="radio" name="qset" value="new" checked> <span><b>New questions</b>: ones you have not answered yet, when there are any.</span></label>
+        <label class="check"><input type="radio" name="qset" value="same"> <span><b>Same questions as my last try</b> (<span id="rSameN"></span>): practice them again and see if your score goes up.</span></label>
+      </div>
       <div class="note info" id="sebBox" hidden style="margin-bottom:14px">
         <b>Open this quiz in Safe Exam Browser</b>
         <ol style="margin:8px 0 10px;padding-left:20px">

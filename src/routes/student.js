@@ -163,8 +163,11 @@ router.get('/quiz/:id', async (req, res) => {
   const pool = await quizCore.pool(q);
   const used = (await db.one('SELECT count(*)::int AS n FROM attempts WHERE quiz_id = $1 AND user_id = $2', [q.id, req.user.id])).n;
   const open = await db.one(`SELECT id FROM attempts WHERE quiz_id = $1 AND user_id = $2 AND status = 'IN_PROGRESS'`, [q.id, req.user.id]);
-  const count = quizCore.plannedCount(q, pool), cost = quizCore.creditCost(q, count, await getSettings());
-  res.json({ ok: true, quiz: { ...quizCore.publicQuiz(q), questionCount: count, cost, used, openAttempt: open ? open.id : null }, wallet: await credits.wallet(req.user, cost), canBuy: (await payments.shop()).enabled, seb: await sebInfo(req, q) });
+  const s = await getSettings();
+  const count = quizCore.plannedCount(q, pool), cost = quizCore.creditCost(q, count, s);
+  const same = used && !open ? await quizCore.lastSet(req.user.id, q.id, pool) : [];
+  const sameSet = same.length ? { count: same.length, cost: quizCore.creditCost(q, same.length, s) } : null;
+  res.json({ ok: true, quiz: { ...quizCore.publicQuiz(q), questionCount: count, cost, used, sameSet, openAttempt: open ? open.id : null }, wallet: await credits.wallet(req.user, cost), canBuy: (await payments.shop()).enabled, seb: await sebInfo(req, q) });
 });
 
 /** Safe Exam Browser for this quiz: needed?, what this browser is, and the link that opens the quiz in SEB. Staff are exempt. */
@@ -193,7 +196,10 @@ router.post('/start', async (req, res) => {
   const sb = await sebInfo(req, q);
   if (sb.required && !sb.ok) throw fail(403, 'SEB_REQUIRED', 'This quiz must be taken in Safe Exam Browser. Click "Open in Safe Exam Browser" on the quiz page.');
   const pool = await quizCore.pool(q);
-  const picked = quizCore.draw(q, pool, await quizCore.seenBy(req.user.id, q.course_id));
+  // "Same questions as my last try" (retakes only); otherwise a new draw that prefers questions not seen yet
+  const sameSet = !!(req.body && req.body.sameSet) && used > 0;
+  const picked = sameSet ? await quizCore.lastSet(req.user.id, q.id, pool) : quizCore.draw(q, pool, await quizCore.seenBy(req.user.id, q.course_id));
+  if (sameSet && !picked.length) throw fail(400, 'NO_SAME_SET', 'The questions of your last try are no longer in this quiz. Choose "New questions".');
   if (!picked.length) throw fail(400, 'EMPTY', 'This quiz has no questions ready yet. Tell your quiz master.');
   let deadline = q.time_limit_min > 0 ? new Date(Date.now() + q.time_limit_min * 60000) : null;
   if (q.closes_at && (!deadline || new Date(q.closes_at) < deadline)) deadline = new Date(q.closes_at);
@@ -206,6 +212,7 @@ router.post('/start', async (req, res) => {
       await t.query('INSERT INTO answers (attempt_id, question_id, position, points_max) VALUES ($1, $2, $3, $4)', [a.id, picked[i].id, i + 1, picked[i].points]);
     }
     await t.query(`INSERT INTO events (attempt_id, event, detail) VALUES ($1, 'START', $2)`, [a.id, str(req.get('user-agent'), 200)]);
+    if (sameSet) await t.query(`INSERT INTO events (attempt_id, event, detail) VALUES ($1, 'SAME_SET', 'Same questions as the last try')`, [a.id]);
     if (sb.level) await t.query(`INSERT INTO events (attempt_id, event, detail) VALUES ($1, 'SEB', $2)`, [a.id, sb.level === 'verified' ? 'Safe Exam Browser: verified (settings match)' : 'Safe Exam Browser: detected (settings not verified)']);
     return a.id;
   });

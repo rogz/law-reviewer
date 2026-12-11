@@ -121,8 +121,12 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
 - **New questions on retakes** (owner asked, Dec 2026): `quiz.draw(quiz, pool, seen)` with `quiz.seenBy(userId, courseId)` (from the
   student's answers in any quiz of the course): never-seen questions first, then fewest times seen, then seen longest ago; random among
   equals. Also per topic. When every question has been seen, it starts over with the oldest. Deleting a try forgets its questions.
+- **Same questions on a retake** (owner asked, Dec 2026: "an option for students to take the test with the same set of questions";
+  chose the student's choice on retakes, not one set for everyone): on a retake the rules screen asks "Which questions?": *New
+  questions* (default) or *Same questions as my last try (N questions)*. `quiz.lastSet` = the questions of the student's last finished
+  try of that quiz still in the pool, same order; `/student/start` with `sameSet: true`; price from that count; event `SAME_SET`.
 - **Quizzes**: course, title, instructions, questions per student or per-topic counts, topic filter, time limit, opens/closes,
-  tries per student (each try draws new questions), warnings allowed (0–10) and after them: hand in / void / record only,
+  tries per student (each try draws new questions, or the same ones if the student asks), warnings allowed (0–10) and after them: hand in / void / record only,
   copy-paste off, show guided answer, release scores immediately or manually, published, archive, delete (only if no attempts).
 - **Quiz page** (`public/quiz.html`, `assets/quiz.js`): rules screen with "I agree"; one question at a time with number buttons,
   word count, autosave every 10 s and on leaving; timer from server time, auto hand-in at 0; reload resumes the same attempt

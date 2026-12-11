@@ -334,7 +334,7 @@ function guideHtml(S) {
       <dt>Safe Exam Browser</dt><dd>A free app that locks your computer during a quiz, so no one can cheat.</dd>
       <dt>ALAC</dt><dd>Answer, Legal basis, Application, Conclusion: the way to write a bar essay.</dd>
     </dl>
-    ${tip('Every time you take a quiz again, you get <b>new questions</b> you have not seen yet. So keep practicing!')}
+    ${tip('Taking a quiz again? You can pick <b>New questions</b> (ones you have not seen yet) or <b>Same questions as my last try</b> to practice them again. Keep practicing!')}
   `)}
   </body></html>`;
   function page0() {

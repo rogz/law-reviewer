@@ -79,7 +79,7 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     ok((await stu('/auth/register', { name: 'Ana Santos', email: 'ana@test.local', password: 'student-pass' })).ok, 'student signs up');
     ok((await stu('/student/join', { code: joinCode })).ok, 'student joins the course');
     const anaId = (await get('/master/users')).users.find((u) => u.email === 'ana@test.local').id;
-    await call('/master/users/' + anaId + '/credits', { credits: 3 });
+    await call('/master/users/' + anaId + '/credits', { credits: 4 });
 
     const page = await ctx.newPage();
     const errors = [];
@@ -163,6 +163,23 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     const out = await page.textContent('#out');
     ok(/10 \/ 10/.test(out), 'result: full marks on the complete answer');
     ok(out.includes('Show the guided answer'), 'result: guided answer offered');
+
+    // ── Retake: choose the same questions as the last try ──
+    await call('/master/quizzes', { id: quiz.id, courseId: course.id, title: 'Warnings quiz', drawCount: 2, timeLimitMin: 30, focusWarnings: 2, focusAction: 'submit', blockCopyPaste: true, maxAttempts: 0, published: true });
+    const qids = (id) => db.many('SELECT question_id FROM answers WHERE attempt_id = $1 ORDER BY position', [id]).then((r) => r.map((x) => x.question_id).join());
+    const prevTry = await db.one(`SELECT id FROM attempts WHERE quiz_id = $1 ORDER BY started_at DESC LIMIT 1`, [quiz.id]);
+    await page.goto('/quiz?id=' + quiz.id);
+    await page.locator('#screen-rules').waitFor();
+    await page.locator('#rSet').waitFor();
+    ok((await page.textContent('#rSet')).includes('Same questions as my last try (2 questions)'), 'retake: rules screen offers "Same questions as my last try"');
+    ok(await page.isChecked('input[name=qset][value=new]'), 'retake: "New questions" is chosen by default');
+    await page.check('input[name=qset][value=same]');
+    await page.check('#agree');
+    await page.click('#startBtn');
+    await page.locator('#screen-quiz').waitFor();
+    const sameTry = await db.one(`SELECT id FROM attempts WHERE quiz_id = $1 AND status = 'IN_PROGRESS'`, [quiz.id]);
+    ok((await qids(sameTry.id)) === (await qids(prevTry.id)), 'retake with "same questions": the same questions in the same order');
+    await call('/master/attempts/' + sameTry.id + '/hand-in', {});
 
     // ── Void mode: leaving once voids the quiz ──
     await page.goto('/quiz?id=' + voidQuiz.id);

@@ -59,11 +59,23 @@
     $('#sebOpen').href = sb.launchUrl;
     $('#sebCheck').href = sb.checkUrl;
     $('#ruleCost').hidden = !w.required;
-    if (w.required) {
+    const showCost = (cost) => {
+      if (!w.required) return;
       $('#ruleCost').innerHTML = w.passUntil ? '<b>Your day pass is on</b> until ' + esc(App.fmtDate(w.passUntil)) + ', so this quiz uses no credit.'
-        : w.credits >= q.cost ? '<b>Starting this quiz uses ' + q.cost + ' credit' + (q.cost === 1 ? '' : 's') + '.</b> You have ' + w.credits + '. Coming back to it later does not use more.'
+        : w.credits >= cost ? '<b>Starting this quiz uses ' + cost + ' credit' + (cost === 1 ? '' : 's') + '.</b> You have ' + w.credits + '. Coming back to it later does not use more.'
         : w.dayPasses > 0 ? '<b>Starting this quiz starts a day pass:</b> 24 hours of quizzes from now.'
-        : '<b>You need ' + q.cost + ' credit' + (q.cost === 1 ? '' : 's') + ' or a day pass</b> to start this quiz.';
+        : '<b>You need ' + cost + ' credit' + (cost === 1 ? '' : 's') + ' or a day pass</b> to start this quiz.';
+    };
+    showCost(q.cost);
+    // Retakes: new questions (default) or the same questions as the last try
+    const same = () => !!q.sameSet && $('input[name=qset]:checked').value === 'same';
+    $('#rSet').hidden = !q.sameSet || !!blocked;
+    if (q.sameSet) {
+      $('#rSameN').textContent = q.sameSet.count + ' question' + (q.sameSet.count === 1 ? '' : 's');
+      document.querySelectorAll('input[name=qset]').forEach((el) => { el.onchange = () => {
+        $('#rCount').textContent = same() ? q.sameSet.count : q.questionCount;
+        showCost(same() ? q.sameSet.cost : q.cost);
+      }; });
     }
     $('#rWallet').hidden = !w.required;
     if (w.required) {
@@ -80,7 +92,7 @@
     $('#agree').onchange = () => { $('#startBtn').disabled = !$('#agree').checked || !!blocked; };
     $('#startBtn').onclick = async () => {
       $('#startBtn').disabled = true;
-      try { const s = await api('/student/start', { quizId }); await begin(s.attemptId); } catch (e) { toast(e.message, true); $('#startBtn').disabled = false; }
+      try { const s = await api('/student/start', { quizId, sameSet: same() }); await begin(s.attemptId); } catch (e) { toast(e.message, true); $('#startBtn').disabled = false; }
     };
     show('screen-rules');
   }

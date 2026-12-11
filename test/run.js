@@ -548,6 +548,26 @@ function client(base) {
       const first3 = got.slice(0, 3).flat();
       ok(new Set(first3).size === 6, 'three tries of 2 questions from a bank of 6: all 6 different');
       ok(got[3].every((x) => got[0].includes(x)), 'the 4th try starts over with the ones seen longest ago');
+      // "Same questions as my last try"
+      const info = (await admin('/student/quiz/' + rq.id)).quiz;
+      ok(info.sameSet && info.sameSet.count === 2 && info.sameSet.cost === 1, 'retake offers "same questions as my last try" (2 questions, 1 credit)');
+      const lastQs = async (id) => (await admin('/student/attempt/' + id)).attempt.questions.map((x) => x.question);
+      const s1 = await admin('/student/start', { quizId: rq.id });
+      const prev = await lastQs(s1.attemptId);
+      await admin('/master/attempts/' + s1.attemptId + '/hand-in', {});
+      const s2 = await admin('/student/start', { quizId: rq.id, sameSet: true });
+      ok(JSON.stringify(await lastQs(s2.attemptId)) === JSON.stringify(prev), 'choosing "same questions" gives the last try\'s questions, in the same order');
+      const log = await db.many(`SELECT event FROM events WHERE attempt_id = $1`, [s2.attemptId]);
+      ok(log.some((e) => e.event === 'SAME_SET'), 'the quiz log notes that the same questions were chosen');
+      await admin('/master/attempts/' + s2.attemptId + '/hand-in', {});
+      const s3 = await admin('/student/start', { quizId: rq.id });
+      ok(!(await lastQs(s3.attemptId)).some((x) => prev.includes(x)), 'without it, the next try gets other questions again');
+      await admin('/master/attempts/' + s3.attemptId + '/hand-in', {});
+      const fresh = await admin('/master/quizzes', { courseId: rc.id, title: 'Retake quiz 2', drawCount: 2, maxAttempts: 0, published: true });
+      ok(!(await admin('/student/quiz/' + fresh.id)).quiz.sameSet, 'a first try has no "same questions" choice');
+      const r0 = await admin('/student/start', { quizId: fresh.id, sameSet: true });
+      ok(r0.ok && r0.attemptId, 'asking for "same questions" on a first try just draws new ones');
+      await admin('/master/attempts/' + r0.attemptId + '/hand-in', {});
       await admin('/master/courses', { id: rc.id, name: 'Retake course', archived: true });
     }
 
