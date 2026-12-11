@@ -9,6 +9,7 @@ const worker = require('../worker');
 const payments = require('../payments');
 const { getSettings, saveSettings } = require('../settings');
 const credits = require('../credits');
+const storage = require('../storage');
 const { fail, str, int, bool, isUuid, randomCode, parseCsv, toCsv, emailOk, parseImage } = require('../util');
 
 const router = express.Router();
@@ -663,10 +664,15 @@ router.post('/users/:id/credits', adminOnly, async (req, res) => {
   res.json({ ok: true });
 });
 
+// Storage: database size (and its biggest parts), server disk, growth
+router.get('/storage', adminOnly, async (req, res) => {
+  res.json({ ok: true, ...(await storage.usage()) });
+});
+
 router.get('/settings', adminOnly, async (req, res) => {
   const s = await getSettings();
   res.json({ ok: true, settings: { siteName: s.siteName, studentSignup: s.studentSignup, requireCredits: s.requireCredits, buyInfo: s.buyInfo, sebStrict: s.sebStrict,
-    creditQuestions: s.creditQuestions, creditMinutes: s.creditMinutes, payOnline: !!s.payOnline, packages: payments.cleanPackages(s.packages), payMethods: s.payMethods } });
+    creditQuestions: s.creditQuestions, creditMinutes: s.creditMinutes, storageLimitMb: s.storageLimitMb, payOnline: !!s.payOnline, packages: payments.cleanPackages(s.packages), payMethods: s.payMethods } });
 });
 
 router.post('/settings', adminOnly, async (req, res) => {
@@ -675,6 +681,7 @@ router.post('/settings', adminOnly, async (req, res) => {
     requireCredits: bool(b.requireCredits, true), buyInfo: str(b.buyInfo, 600), sebStrict: bool(b.sebStrict, false) };
   if (b.creditQuestions !== undefined) patch.creditQuestions = int(b.creditQuestions, 5, 0, 500);
   if (b.creditMinutes !== undefined) patch.creditMinutes = int(b.creditMinutes, 60, 0, 1440);
+  if (b.storageLimitMb !== undefined) patch.storageLimitMb = int(b.storageLimitMb, 512, 0, 1048576);
   // online payment: only changed when the page sends it
   if (b.payOnline !== undefined) patch.payOnline = bool(b.payOnline, false);
   if (b.packages !== undefined) patch.packages = payments.cleanPackages(b.packages);

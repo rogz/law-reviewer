@@ -308,6 +308,21 @@ function client(base) {
     await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '', creditQuestions: 0, creditMinutes: 0 });
     ok((await stu('/student/quiz/' + big.id)).quiz.cost === 1, 'Site settings can change the rule (0 and 0 = always 1 credit)');
 
+    // ── Storage monitor ──
+    const su = await admin('/master/storage');
+    ok(su.ok && su.database.used > 0 && su.database.limit === 512 * 1024 * 1024 && su.database.parts.some((p) => p.label === "Students' answers and grades"),
+      'storage: database size, its 512 MB limit and its biggest parts');
+    ok(su.disk && su.disk.total > 0 && su.disk.free >= 0, 'storage: the server disk is shown');
+    ok((await db.one('SELECT count(*)::int AS n FROM storage_log')).n === 1, 'storage: today\'s size is kept (one row a day)');
+    await db.query(`INSERT INTO storage_log (day, db_bytes) VALUES (current_date - 30, $1)`, [su.database.used - 3 * 1024 * 1024]);
+    const su2 = await admin('/master/storage');
+    ok(Math.round(su2.database.perMonth / (1024 * 1024)) === 3 && su2.database.monthsLeft > 100, 'storage: growth per month and months left');
+    await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '', storageLimitMb: 5 });
+    const su3 = await admin('/master/storage');
+    ok(su3.database.warn && su3.database.pct >= 80, 'storage: a small limit turns on the warning');
+    ok(!(await stu('/master/storage')).database, 'storage: students cannot see it');
+    await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '', storageLimitMb: 512 });
+
     await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: false, buyInfo: '', creditQuestions: 5, creditMinutes: 60 });
     await db.query('UPDATE users SET credits = 0 WHERE id = $1', [anaId]);
     const freeTry = await other('/student/join', { code: joinCode }) && await other('/student/start', { quizId: quiz.id });

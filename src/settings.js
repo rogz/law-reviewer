@@ -10,6 +10,7 @@ const DEFAULTS = {
   creditQuestions: 5,
   creditMinutes: 60,
   sebStrict: false,
+  storageLimitMb: 512,   // the database plan's size limit (Neon's free plan: 0.5 GB); the dashboard warns at 80%
   // Buying credits online with PayMongo (src/payments.js); needs PAYMONGO_SECRET_KEY on the server
   payOnline: false,
   packages: [

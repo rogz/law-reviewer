@@ -405,3 +405,7 @@ a.kpi:hover { border-color: var(--bar); box-shadow: 0 4px 14px rgba(0,0,0,.08); 
 body.drop-page #main { outline: 3px dashed var(--red); outline-offset: 6px; }
 .setpick { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; }
 .setpick h3 { margin: 0 0 4px; }
+.storage .st-row { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; margin-bottom: 6px; flex-wrap: wrap; }
+.storage .st-parts { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.storage .st-parts li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-top: 1px solid var(--line-soft); color: var(--muted); }
+.storage .st-parts b { color: var(--text); font-weight: 600; }

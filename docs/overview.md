@@ -154,6 +154,12 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   made-up names, questions written for it), screenshots at 2×, every frame drawn at 1920×1080/30 fps; original music synthesized by
   `tools/teaser-music.py` (96 BPM, scenes change on its bars; drums rest under the students card). `--hq` also writes a 1080p copy
   for sharing (not in the repo). Re-make it when those pages change.
+- **Storage monitor** (owner asked, Dec 2026: "monitor the site storage usage"): everything (questions, answers, photos, course
+  pictures) lives in the Neon database, so that is what fills up; the server disk only holds the app. `src/storage.js`, `GET
+  /master/storage` (admins): database size vs Site settings "Database size limit (MB)" (`storageLimitMb`, default 512 = Neon free
+  plan), its biggest parts in plain words, growth per month and months left (table `storage_log`, one row a day, written when an admin
+  opens the dashboard or settings: no timer, so the sleeping Neon database is never woken), and the server disk (`fs.statfs`).
+  Dashboard "Storage" box for admins; at 80% a red item in "Needs your attention". Full list in Site settings → Storage.
 - **Student guide PDF** (owner asked, Dec 2026: walk takers through signing up, joining a course, taking a quiz and getting a grade,
   in the site's look, "as if talking to a grade schooler"): 11 A4 pages, maroon cover, numbered steps with real screenshots (yellow box =
   where to click), Safe Exam Browser (install, test, open, quit; added when the owner noticed it was missing), ALAC explained,

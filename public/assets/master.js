@@ -15,8 +15,27 @@
 
   // ───────── Overview ─────────
 
+  const fmtBytes = (n) => (n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(1) + ' GB' : n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+  const meter = (pct, warn) => `<div class="meter${warn ? ' bad' : ''}" role="img" aria-label="${pct}% used"><i style="width:${Math.min(100, Math.max(1, pct))}%"></i></div>`;
+  /** Storage: database used of its limit (with its biggest parts and growth) and the server disk. Admins only. */
+  function storageBox(st, full) {
+    const d = st.database, k = st.disk;
+    const grow = d.perMonth === null ? 'Growth shows here after a week of use.'
+      : d.perMonth < 1024 * 1024 ? 'Growing very slowly (less than 1 MB a month).'
+      : `Growing about ${fmtBytes(d.perMonth)} a month${d.monthsLeft !== null ? (d.monthsLeft > 36 ? ', so it will last for years.' : `: full in about ${Math.max(1, Math.round(d.monthsLeft))} month${Math.round(d.monthsLeft) === 1 ? '' : 's'}.`) : '.'}`;
+    const parts = d.parts.slice(0, full ? 8 : 4).map((p) => `<li><span>${esc(p.label)}</span><b>${fmtBytes(p.bytes)}</b></li>`).join('');
+    return `<div class="box storage"><div class="hd"><h3>Storage</h3>${full ? '' : '<span class="small"><a href="#settings">Settings</a></span>'}</div><div class="bd">
+      <div class="st-row"><span><b>Database</b></span><span>${fmtBytes(d.used)}${d.limit ? ' of ' + fmtBytes(d.limit) + ' · <b>' + d.pct + '%</b>' : ''}</span></div>
+      ${d.limit ? meter(d.pct, d.warn) : ''}
+      <div class="small muted" style="margin:6px 0 8px">${esc(grow)}</div>
+      <ul class="st-parts">${parts}</ul>
+      ${k ? `<div class="st-row" style="margin-top:12px"><span><b>Server disk</b></span><span>${fmtBytes(k.free)} free of ${fmtBytes(k.total)} · <b>${k.pct}%</b> used</span></div>${meter(k.pct, k.warn)}` : ''}
+      ${full ? `<div class="hint" style="margin-top:8px">Questions, answers, photos and course pictures are all kept in the database. A warning shows on the dashboard at ${st.warnPct}% full.</div>` : ''}
+    </div></div>`;
+  }
+
   async function showHome() {
-    const r = await api('/master/overview');
+    const [r, st] = await Promise.all([api('/master/overview'), ME.role === 'admin' ? api('/master/storage').catch(() => null) : null]);
     const c = r.counts;
     const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
     const now = new Date();
@@ -75,6 +94,8 @@
     if (c.unverified) attn.push(`<li><span class="tag">Verify</span><span>${plural(c.unverified, 'rubric')} approved in bulk and not verified yet (already used in quizzes). <a href="#bank" data-verify-later>Check them in the question bank</a></span></li>`);
     if (c.unapproved) attn.push(`<li><span class="tag">Rubrics</span><span>${plural(c.unapproved, 'question')} without an approved rubric (not drawn in quizzes). <a href="#bank">Open the question bank</a></span></li>`);
     if (c.quizzesAll > c.quizzes) attn.push(`<li><span class="tag">Draft</span><span>${plural(c.quizzesAll - c.quizzes, 'quiz', 'quizzes')} not published yet. <a href="#quizzes">Open quizzes</a></span></li>`);
+    if (st && st.database.warn) attn.unshift(`<li><span class="tag bad">Storage</span><span>The database is ${st.database.pct}% full. <a href="#settings">See what uses the space</a></span></li>`);
+    if (st && st.disk && st.disk.warn) attn.unshift(`<li><span class="tag bad">Disk</span><span>The server's disk is ${st.disk.pct}% full. Ask whoever looks after the server to free some space.</span></li>`);
     const attention = `<div class="box"><div class="hd"><h3>Needs your attention</h3></div><div class="bd">
       ${attn.length ? `<ul class="attn">${attn.join('')}</ul>` : '<div class="allgood">✓ Nothing waiting. Nice work.</div>'}</div></div>`;
 
@@ -97,7 +118,7 @@
           <div class="box"><div class="hd"><h3>Quizzes handed in</h3><span class="small muted">Last 14 days</span></div><div class="bd">${chart}</div></div>
           <div class="box"><div class="hd"><h3>Latest results</h3><span class="small"><a href="#results">All results</a></span></div><div class="bd">${recent}</div></div>
         </div>
-        <div class="dash" style="gap:18px">${gettingStarted}${attention}</div>
+        <div class="dash" style="gap:18px">${gettingStarted}${attention}${st ? storageBox(st) : ''}</div>
       </div></div>`;
     $$('[data-verify-later]').forEach((a) => { a.onclick = () => { state.bankFilter = 'unverified'; }; });
   }
@@ -793,7 +814,7 @@
   }
 
   async function showSettings() {
-    const [s, pay] = await Promise.all([api('/master/settings').then((r) => r.settings), api('/master/payments')]);
+    const [s, pay, st] = await Promise.all([api('/master/settings').then((r) => r.settings), api('/master/payments'), api('/master/storage').catch(() => null)]);
     const peso = (n) => '₱' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
     const modeNote = {
       none: '<div class="note warn">Not connected yet. Put your PayMongo <b>secret key</b> on the server (see the steps below), then come back here.</div>',
@@ -835,6 +856,10 @@
       <h3 class="settings-h" style="margin-top:18px">Safe Exam Browser</h3>
       <label class="check"><input type="checkbox" id="sSebStrict"${s.sebStrict ? ' checked' : ''}> Accept Safe Exam Browser only with this site's exact settings</label>
       <div class="hint">Leave this off until a student has opened <a href="/seb-check" target="_blank">the test page</a> in Safe Exam Browser and seen "with this site's settings". Off: any Safe Exam Browser is accepted.</div>
+      <h3 class="settings-h" style="margin-top:18px">Storage</h3>
+      <div class="field"><label for="sStLim">Database size limit (MB)</label><input type="number" id="sStLim" min="0" max="1048576" value="${esc(s.storageLimitMb)}" style="width:140px"></div>
+      <div class="hint">What your database plan allows. Neon's free plan: 512 MB (0.5 GB). If you upgrade the plan, put the new size here. 0 = don't warn.</div>
+      ${st ? storageBox(st, true) : ''}
       <button class="btn primary" id="sSave" style="margin-top:10px">Save</button></div></div>
       <div class="panel"><div class="hd"><h2>Online payments</h2><span class="small muted">${pay.paidCount ? `${pay.paidCount} paid · ${peso(pay.totalPaid)}${pay.mode === 'test' ? ' (test)' : ''}` : ''}</span></div>
       ${pay.payments.length ? `<div class="tablewrap"><table class="list"><thead><tr><th>When</th><th>Student</th><th>Bought</th><th>Amount</th><th>Status</th><th>Reference</th><th></th></tr></thead><tbody>
@@ -855,7 +880,7 @@
       if (bad) { toast(`"${bad.name}": give it credits or day passes, and a price of at least ₱20.`, true); return; }
       try {
         await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked, requireCredits: $('#sCredits').checked, buyInfo: $('#sBuy').value, sebStrict: $('#sSebStrict').checked,
-          creditQuestions: $('#sCrQ').value, creditMinutes: $('#sCrM').value, payOnline: $('#sPay').checked, packages, payMethods: $$('[data-pm]:checked').map((x) => x.dataset.pm) });
+          creditQuestions: $('#sCrQ').value, creditMinutes: $('#sCrM').value, storageLimitMb: $('#sStLim').value, payOnline: $('#sPay').checked, packages, payMethods: $$('[data-pm]:checked').map((x) => x.dataset.pm) });
         toast('Saved');
       } catch (e) { toast(e.message, true); }
     };
