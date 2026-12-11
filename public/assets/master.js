@@ -125,6 +125,29 @@
 
   // ───────── Courses ─────────
 
+  /** The Courses page: one card per course (picture, short description, numbers, join code, buttons). */
+  function courseCards(list) {
+    if (!list.length) return '<div class="empty">No courses here.</div>';
+    const stat = (n, label, extra) => `<div class="mc-stat"><b>${n}</b><span>${label}</span>${extra || ''}</div>`;
+    return `<div class="mcourses">${list.map((c) => {
+      const tag = c.archived ? '<span class="tag grey">Archived</span>' : !c.listed ? '<span class="tag grey" title="Not shown under Browse courses; students join with the code">Code only</span>'
+        : c.joinMode === 'open' ? '<span class="tag ok" title="Students join from Browse courses without asking">Open to all</span>' : '<span class="tag grey" title="Students without the code ask to join and you approve them">Ask to join</span>';
+      return `<article class="mcourse${c.archived ? ' is-archived' : ''}">
+        ${App.courseCover(c)}
+        <div class="mc-body">
+          <div class="mc-title"><h3>${esc(c.name)}</h3>${tag}</div>
+          ${c.description ? `<p class="mc-desc">${esc(c.description)}</p><button type="button" class="read-more mc-more" hidden>Read more</button>` : '<p class="mc-desc muted">No description yet. Add one with Edit: students see it under Browse courses.</p>'}
+          <div class="mc-stats">
+            ${stat(c.questions, c.questions === 1 ? 'question' : 'questions', c.questions ? `<em class="${c.ready < c.questions ? 'warn' : ''}">${c.ready === c.questions ? 'all ready' : c.ready + ' ready'}</em>` : '')}
+            ${stat(c.students, c.students === 1 ? 'student' : 'students', c.requests ? `<em class="warn">+${c.requests} asking</em>` : '')}
+            ${stat(c.quizzes, c.quizzes === 1 ? 'quiz' : 'quizzes')}
+          </div>
+          <div class="mc-code"><span class="small muted">Join code</span><span class="code-box">${esc(c.joinCode)}</span><button class="btn small" data-link="${c.id}">Copy join link</button></div>
+          <div class="mc-actions"><button class="btn small" data-students="${c.id}">Students</button><button class="btn small" data-edit="${c.id}">Edit</button></div>
+        </div></article>`;
+    }).join('')}</div>`;
+  }
+
   async function showCourses() {
     const [list, rq] = await Promise.all([courses(), api('/master/join-requests')]);
     const pending = rq.requests.filter((r) => r.status === 'pending');
@@ -142,12 +165,8 @@
       <div class="tablewrap"><table class="list"><tbody>${decided.map((r) => `<tr><td>${esc(r.name)} <span class="small muted">${esc(r.email)}</span></td><td>${esc(r.course)}</td>
         <td>${r.status === 'approved' ? '<span class="tag ok">Approved</span>' : '<span class="tag grey">Declined</span>'}</td><td class="small muted nowrap">${esc(fmtDate(r.decidedAt))}${r.decidedBy ? ' by ' + esc(r.decidedBy) : ''}</td></tr>`).join('')}</tbody></table></div></details>` : '';
     main().innerHTML = requestsPanel + `<div class="panel"><div class="hd"><h2>Courses</h2><button class="btn primary" id="newCourse">+ New course</button></div>
-      ${list.length ? `<div class="tablewrap"><table class="list"><thead><tr><th>Course</th><th>Join code</th><th>Questions</th><th>Students</th><th>Quizzes</th><th></th></tr></thead><tbody>
-      ${list.map((c) => `<tr${c.archived ? ' style="opacity:.55"' : ''}><td><div class="course-cell">${App.courseCover(c, 'thumb')}<div><b>${esc(c.name)}</b>${c.archived ? ' <span class="tag grey">Archived</span>' : !c.listed ? ' <span class="tag grey" title="Not shown under Browse courses; students join with the code">Code only</span>' : c.joinMode === 'open' ? ' <span class="tag ok" title="Students join from Browse courses without asking">Open to all</span>' : ''}${c.description ? `<div class="small muted">${esc(c.description)}</div>` : ''}</div></div></td>
-        <td><span class="code-box" style="font-size:15px;padding:3px 8px">${esc(c.joinCode)}</span></td>
-        <td class="num">${c.questions} <span class="small muted">(${c.ready} ready)</span></td><td class="num">${c.students}${c.requests ? ` <span class="tag warn">+${c.requests} asking</span>` : ''}</td><td class="num">${c.quizzes}</td>
-        <td class="nowrap"><button class="btn small" data-link="${c.id}">Copy join link</button> <button class="btn small" data-students="${c.id}">Students</button> <button class="btn small" data-edit="${c.id}">Edit</button></td></tr>`).join('')}
-      </tbody></table></div>` : '<div class="empty">No courses yet. Make one for each subject, e.g. Private International Law, Commercial Law 2, Election Law.</div>'}</div>` + decidedPanel;
+      ${list.length ? courseCards(list.filter((c) => !c.archived)) + (list.some((c) => c.archived) ? `<details class="archived-courses"><summary>Archived courses (${list.filter((c) => c.archived).length}): hidden from students</summary>${courseCards(list.filter((c) => c.archived))}</details>` : '')
+        : '<div class="empty">No courses yet. Make one for each subject, e.g. Private International Law, Commercial Law 2, Election Law.</div>'}</div>` + decidedPanel;
     $('#newCourse').onclick = () => editCourse(null);
     const decide = async (action, keys) => {
       if (!keys.length) return;
@@ -167,6 +186,15 @@
       $('#rqApprove').onclick = () => decide('approve', picked());
       $('#rqDecline').onclick = async () => { if (await confirmBox('Decline requests', `Decline ${picked().length} request(s)? The students can ask again later.`, 'Decline', true)) decide('decline', picked()); };
     }
+    // long descriptions: 3 lines, with Read more / Show less
+    const fitDescs = () => $$('.mcourse').forEach((card) => {
+      const d = $('.mc-desc', card), b = $('.mc-more', card);
+      if (!b) return;
+      if (!d.classList.contains('open')) b.hidden = d.scrollHeight <= d.clientHeight + 2;
+      b.onclick = () => { const open = d.classList.toggle('open'); b.textContent = open ? 'Show less' : 'Read more'; };
+    });
+    fitDescs();
+    $$('.archived-courses').forEach((x) => x.addEventListener('toggle', fitDescs));
     $$('[data-edit]').forEach((b) => { b.onclick = () => editCourse(list.find((c) => c.id === b.dataset.edit)); });
     $$('[data-link]').forEach((b) => { b.onclick = () => copyText(location.origin + '/?join=' + list.find((c) => c.id === b.dataset.link).joinCode); });
     $$('[data-students]').forEach((b) => { b.onclick = () => courseStudents(list.find((c) => c.id === b.dataset.students)); });

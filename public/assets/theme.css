@@ -426,4 +426,31 @@ body.drop-page #main { outline: 3px dashed var(--red); outline-offset: 6px; }
   /* flex and grid columns can overlap where a page breaks: plain blocks on paper */
   #out, #out .stack { display: block !important; } #out .stack > * + *, #out > * + * { margin-top: 12px; }
 }
+/* Courses page (quiz masters): course cards */
+.mcourses { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; padding: 16px; }
+.mcourse { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fff; transition: box-shadow .15s; }
+.mcourse:hover { box-shadow: 0 6px 20px rgba(0, 0, 0, .08); }
+.mcourse.is-archived { opacity: .6; }
+.mcourse > .cover { width: 100%; aspect-ratio: 16 / 7; border-radius: 0; }
+.mc-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 16px; flex: 1; }
+.mc-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.mc-title h3 { margin: 0; font-size: 17px; line-height: 1.25; }
+.mc-title .tag { flex: none; }
+.mc-desc { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.mc-desc.open { display: block; -webkit-line-clamp: unset; }
+.mc-more { align-self: flex-start; margin-top: -6px; background: none; border: 0; padding: 0; color: var(--primary); font: 600 13px var(--font); cursor: pointer; }
+.mc-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: auto; }
+.mc-stat { background: var(--panel-alt, #f7f3f2); border-radius: 4px; padding: 8px 10px; display: flex; flex-direction: column; }
+.mc-stat b { font-size: 20px; line-height: 1.1; }
+.mc-stat span { font-size: 12px; color: var(--muted); }
+.mc-stat em { font-style: normal; font-size: 11.5px; color: var(--ok); font-weight: 600; margin-top: 2px; }
+.mc-stat em.warn { color: #b07400; }
+.mc-code { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.mc-code .code-box { font-size: 15px; padding: 3px 8px; }
+.mc-code .btn { margin-left: auto; }
+.mc-actions { display: flex; gap: 8px; }
+.mc-actions .btn { flex: 1; justify-content: center; }
+.archived-courses { border-top: 1px solid var(--line); }
+.archived-courses > summary { cursor: pointer; padding: 12px 16px; font-size: 13.5px; color: var(--muted); font-weight: 600; }
+@media (max-width: 520px) { .mcourses { padding: 10px; grid-template-columns: minmax(0, 1fr); } }
 

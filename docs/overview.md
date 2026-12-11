@@ -97,6 +97,10 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   `verified` only. `/seb-check` (and `/seb/check.seb`) is a test page. Inside SEB (`attempt.inSeb`) leaving is recorded, never
   warned or voided, client and server. Event `SEB` in the quiz log. No camera in Law Reviewer, so no camera/microphone settings.
 - **Courses**: join code (6 letters, no look-alikes), join link `/?join=CODE`, students list, archive, new code.
+  The quiz master's Courses page shows **cards** (owner asked to improve it, Dec 2026: long descriptions made the old table very tall):
+  picture, name and how students join (Ask to join / Open to all / Code only), description cut to 3 lines with Read more, three
+  number boxes (questions with how many are ready, students with "+N asking", quizzes), join code with Copy join link, Students and
+  Edit. Archived courses are folded away at the bottom.
 - **Browse courses** (student `#browse`, `GET /student/catalog`; owner asked for it "like online courses"): cards with name,
   description, number of quizzes / approved questions / students, and the student's status (joined, request sent, not approved).
   Per course: `courses.listed` ("Show under Browse courses", default on; off = code only, also hidden on the home page) and
