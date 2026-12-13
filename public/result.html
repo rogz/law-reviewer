@@ -41,6 +41,7 @@
     const me = window.__me;
     const r = (await api('/student/result/' + encodeURIComponent(id))).result;
     const staff = me.user.role !== 'student';
+    const inSeb = !!window.SafeExamBrowser || /\bSEB\//.test(navigator.userAgent);
     const head = `<div class="panel"><div class="bd">
       <div class="row" style="justify-content:space-between;align-items:flex-start">
         <div><div class="print-only print-brand">${esc(document.title.split(' · ').pop())} · Quiz result</div>
@@ -55,7 +56,8 @@
       </div>
       ${r.pending ? `<div class="note info" style="margin-top:12px">Grading ${r.pending} answer${r.pending === 1 ? '' : 's'}… this page updates by itself.${r.scorePct !== null ? ' The score above counts only what is graded so far.' : ''}</div>` : ''}
       ${!r.visible && r.status !== 'VOIDED' ? '<div class="note info" style="margin-top:12px">Your quiz master will release the scores and feedback later.</div>' : ''}
-      <div class="row no-print" style="margin-top:12px"><a class="btn" href="${staff ? 'javascript:history.back()' : '/student#results'}">← Back</a><button class="btn" onclick="print()">Print</button></div>
+      <div class="row no-print" style="margin-top:12px"><a class="btn" href="${staff ? 'javascript:history.back()' : '/student#results'}">← Back</a><button class="btn" onclick="print()">Print</button>${inSeb ? '<a class="btn" href="/seb-quit">Quit Safe Exam Browser</a>' : ''}</div>
+      ${inSeb ? '<div class="note info no-print" style="margin-top:10px">Print does nothing? Safe Exam Browser may not allow printing on your computer. Click <b>Quit Safe Exam Browser</b>, then sign in on your usual browser, open <b>My results</b> and print from there.</div>' : ''}
     </div></div>`;
     $('#out').innerHTML = head + r.answers.map((a) => answerHtml(a, staff)).join('');
     document.querySelectorAll('[data-flag]').forEach((b) => { b.onclick = () => flag(Number(b.dataset.flag)); });

@@ -173,6 +173,13 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await page.emulateMedia({ media: 'screen' });
     await page.evaluate(() => window.onafterprint && window.onafterprint());
     ok(!(await page.locator('#out details[open]').count()), 'after printing, the guided answers fold back');
+    ok(await page.locator('a[href="/seb-quit"]').count() === 0, 'outside Safe Exam Browser: no "Quit Safe Exam Browser" on the result');
+    const sebCtx = await browser.newContext({ baseURL: BASE, storageState: await ctx.storageState(), userAgent: 'Mozilla/5.0 (Windows NT 10.0) SEB/3.7' });
+    const sebPage = await sebCtx.newPage();
+    await sebPage.goto(page.url());
+    await sebPage.locator('#ans-1').waitFor();
+    ok(await sebPage.locator('a.btn[href="/seb-quit"]').isVisible() && (await sebPage.textContent('#out')).includes('Print does nothing?'), 'in Safe Exam Browser: the result offers Quit Safe Exam Browser and how to print');
+    await sebCtx.close();
 
     // ── Retake: choose the same questions as the last try ──
     await call('/master/quizzes', { id: quiz.id, courseId: course.id, title: 'Warnings quiz', drawCount: 2, timeLimitMin: 30, focusWarnings: 2, focusAction: 'submit', blockCopyPaste: true, maxAttempts: 0, published: true });

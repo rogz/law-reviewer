@@ -44,6 +44,7 @@ function settings(base, quizId) {
     showTaskBar: true,
     browserWindowWebView: 3, // SEB for Mac: always the modern engine (the classic one is deprecated)
     allowSpellCheck: false,
+    allowPrint: true, // so students can print their result after handing in (the quiz page itself prints nothing)
     URLFilterEnable: false,
   };
 }

@@ -162,6 +162,11 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   gives a clean printout: print styles in `theme.css` hide the menu and buttons, keep the colors of the bars, put the site name and
   the student's name on top (`studentName` from `/student/result/:id`), and use plain blocks (grid/flex overlap at page breaks in
   Chrome); `beforeprint` opens the guided answers (only when the quiz shows them) and `afterprint` folds them back.
+- **Printing in Safe Exam Browser** (owner tested, Dec 2026: "SEB prohibits us to print the result"): SEB blocks printing unless
+  its settings allow it. The `.seb` settings now have `allowPrint: true` (key name from memory of SEB's settings; the SEB docs site
+  could not be reached to confirm), which also changes the Config Key. The quiz page prints nothing (print style), so questions
+  can't be printed during a quiz. Inside SEB the result page also shows **Quit Safe Exam Browser** and "Print does nothing? ...
+  quit, open My results in your usual browser and print there", which works whatever SEB allows.
 - **Storage monitor** (owner asked, Dec 2026: "monitor the site storage usage"): everything (questions, answers, photos, course
   pictures) lives in the Neon database, so that is what fills up; the server disk only holds the app. `src/storage.js`, `GET
   /master/storage` (admins): database size vs Site settings "Database size limit (MB)" (`storageLimitMb`, default 512 = Neon free

@@ -341,6 +341,7 @@ function client(base) {
     const file = await (await fetch(BASE + '/seb/' + sq.id + '.seb')).text();
     ok(file.includes('<key>startURL</key>\n  <string>' + BASE + '/quiz?id=' + sq.id + '</string>') && file.includes('<key>browserWindowWebView</key>\n  <integer>3</integer>'),
       'settings file: starts on the quiz, forces the modern engine on Mac');
+    ok(/<key>allowPrint<\/key>\s*<true\/>/.test(file), 'settings file: printing allowed (to print the result after handing in)');
     const SEB_UA = 'Mozilla/5.0 (Windows NT 10.0) SEB/3.7';
     const pageUrl = BASE + '/quiz?id=' + sq.id;
     const goodHash = seb.sha256(pageUrl + seb.configKey(seb.settings(BASE, sq.id)));

@@ -24,6 +24,11 @@
   .warnbox .icon { font-size: 40px; line-height: 1; margin-bottom: 8px; color: #c98a12; }
   .rules li { margin-bottom: 8px; }
 </style>
+<style media="print">
+  /* no printing the questions during a quiz */
+  body > * { display: none !important; }
+  body::after { content: 'Printing is turned off during the quiz. You can print your result after you hand in.'; display: block; padding: 40px; font: 16px sans-serif; }
+</style>
 </head>
 <body>
 <!-- Rules screen -->
