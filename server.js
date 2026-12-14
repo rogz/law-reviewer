@@ -10,6 +10,7 @@ const path = require('path');
 const express = require('express');
 const db = require('./src/db');
 const auth = require('./src/auth');
+const legal = require('./src/legal');
 const seb = require('./src/seb');
 const { HttpError } = require('./src/util');
 const { getSettings } = require('./src/settings');
@@ -103,6 +104,12 @@ function createApp() {
   });
   app.get('/seb-quit', (req, res) => res.type('html').send('<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Done</title><body style="font:16px Helvetica,Arial,sans-serif;padding:40px;text-align:center"><p>You can close Safe Exam Browser now.</p></body>'));
   app.get('/result', page('result.html'));
+  // Public policy pages (PayMongo asks for them): business details and prices come from Site settings
+  for (const [route] of legal.PAGES) {
+    app.get(route, async (req, res, next) => {
+      try { res.set('Cache-Control', 'no-cache').type('html').send(await legal.render(route.slice(1))); } catch (e) { next(e); }
+    });
+  }
   app.use(express.static(pub, { index: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 
   // Errors → JSON for the API, plain text otherwise

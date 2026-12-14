@@ -354,6 +354,23 @@ function client(base) {
     await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '', creditQuestions: 0, creditMinutes: 0 });
     ok((await stu('/student/quiz/' + big.id)).quiz.cost === 1, 'Site settings can change the rule (0 and 0 = always 1 credit)');
 
+    // ── Policy pages for PayMongo: Pricing, Terms, Privacy, Refunds ──
+    {
+      const b = await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '', bizEmail: 'not-an-email' });
+      ok(!b.ok && b.code === 'EMAIL', 'Site settings: a wrong contact email is refused');
+      await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '', bizName: 'Demo Review Center', bizEmail: 'help@demo.test', bizPhone: '0917 000 0000', bizAddress: 'Manila' });
+      const html = {};
+      for (const p of ['pricing', 'terms', 'privacy', 'refunds']) {
+        const r = await fetch(BASE + '/' + p);
+        html[p] = r.status === 200 ? await r.text() : '';
+      }
+      ok(Object.values(html).every((h) => h.includes('Demo Review Center') && h.includes('help@demo.test') && h.includes('href="/refunds"')), 'policy pages: open to everyone, with the business details and links to each other');
+      ok(html.pricing.includes('Philippine pesos (PHP)') && /₱\d/.test(html.pricing) && html.pricing.includes('What we offer'), 'Pricing: prices in PHP and what the business offers');
+      ok(/no recurring/i.test(html.terms) && /no subscriptions/i.test(html.refunds), 'Terms and Refunds: no recurring payments');
+      ok(html.refunds.includes('within <b>7 days</b>') && html.privacy.includes('Data Privacy Act of 2012'), 'Refunds: 7 days for unused purchases; Privacy: Data Privacy Act');
+      ok((await (await fetch(BASE + '/')).text()).includes('href="/privacy"'), 'home page links to the policy pages');
+    }
+
     // ── Storage monitor ──
     const su = await admin('/master/storage');
     ok(su.ok && su.database.used > 0 && su.database.limit === 512 * 1024 * 1024 && su.database.parts.some((p) => p.label === "Students' answers and grades"),

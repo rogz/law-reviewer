@@ -162,7 +162,9 @@
     const d = dialog('Buy credits', `${shopInfo.testMode ? '<div class="note warn" style="margin-top:0">Test mode: no real money is charged.</div>' : ''}
       <p style="margin-top:0">Each quiz shows how many credits it costs. A day pass = 24 hours of quizzes of any size, starting when you start a quiz with it.</p>
       ${shopColumns()}
-      <p class="small muted" style="margin-bottom:0">You pay on PayMongo's secure page with GCash, Maya, QR Ph or a card, then come back here. Your credits are added by themselves.</p>`, { wide: true });
+      <p class="small muted" style="margin-bottom:0">You pay on PayMongo's secure page with GCash, Maya, QR Ph or a card, then come back here. Your credits are added by themselves.
+        Prices are in Philippine pesos (PHP), one-time payments only (nothing is charged again). By buying you agree to our <a href="/terms" target="_blank">Terms</a>
+        and <a href="/refunds" target="_blank">Refund Policy</a>: unused credits can be refunded within 7 days.</p>`, { wide: true });
     $$('[data-buy]', d.el).forEach((b) => { b.onclick = async () => {
       $$('[data-buy]', d.el).forEach((x) => { x.disabled = true; });
       b.classList.add('busy');

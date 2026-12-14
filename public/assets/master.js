@@ -971,6 +971,15 @@
       </div>
       <div class="hint" style="margin-bottom:10px">Whichever comes to more, and always at least 1. With 5 and 60: a 5-question or 1-hour quiz costs 1 credit, a 10-question or 2-hour quiz costs 2, a 6-question quiz costs 2. Put 0 to not count questions (or minutes).</div>
       <div class="field"><label for="sBuy">How to buy (shown to students)</label><textarea id="sBuy" rows="4" maxlength="600" placeholder="e.g. Send ₱20 per credit or ₱100 per day pass to GCash 09XX XXX XXXX, then message the reference number to …">${esc(s.buyInfo || '')}</textarea></div>
+      <h3 class="settings-h" style="margin-top:18px">Business details (policy pages)</h3>
+      <div class="hint" style="margin-bottom:8px">Shown on the public <a href="/pricing" target="_blank">Pricing</a>, <a href="/terms" target="_blank">Terms</a>, <a href="/privacy" target="_blank">Privacy</a>
+        and <a href="/refunds" target="_blank">Refund</a> pages, linked at the bottom of every page. PayMongo checks these pages before approving online payments.</div>
+      ${!s.bizEmail ? '<div class="note warn" style="margin-bottom:8px">Add at least a contact email: the Privacy and Refund pages tell students to write to it.</div>' : ''}
+      <div class="field"><label for="sBizName">Business name</label><input type="text" id="sBizName" maxlength="120" value="${esc(s.bizName || '')}" placeholder="e.g. your registered business name (DTI/SEC)"></div>
+      <div class="row" style="gap:12px">
+        <div class="field" style="flex:1;min-width:200px"><label for="sBizEmail">Contact email</label><input type="email" id="sBizEmail" maxlength="120" value="${esc(s.bizEmail || '')}"></div>
+        <div class="field" style="flex:1;min-width:160px"><label for="sBizPhone">Phone (optional)</label><input type="text" id="sBizPhone" maxlength="60" value="${esc(s.bizPhone || '')}"></div></div>
+      <div class="field"><label for="sBizAddress">Business address</label><textarea id="sBizAddress" rows="2" maxlength="400">${esc(s.bizAddress || '')}</textarea></div>
       <h3 class="settings-h" style="margin-top:18px">Buying credits online (PayMongo)</h3>
       ${modeNote}
       <label class="check"><input type="checkbox" id="sPay"${s.payOnline ? ' checked' : ''}> Let students buy credits and day passes online</label>
@@ -1013,7 +1022,7 @@
       if (bad) { toast(`"${bad.name}": give it credits or day passes, and a price of at least ₱20.`, true); return; }
       try {
         await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked, requireCredits: $('#sCredits').checked, buyInfo: $('#sBuy').value, sebStrict: $('#sSebStrict').checked,
-          creditQuestions: $('#sCrQ').value, creditMinutes: $('#sCrM').value, storageLimitMb: $('#sStLim').value, payOnline: $('#sPay').checked, packages, payMethods: $$('[data-pm]:checked').map((x) => x.dataset.pm) });
+          creditQuestions: $('#sCrQ').value, creditMinutes: $('#sCrM').value, storageLimitMb: $('#sStLim').value, bizName: $('#sBizName').value, bizEmail: $('#sBizEmail').value, bizPhone: $('#sBizPhone').value, bizAddress: $('#sBizAddress').value, payOnline: $('#sPay').checked, packages, payMethods: $$('[data-pm]:checked').map((x) => x.dataset.pm) });
         toast('Saved');
       } catch (e) { toast(e.message, true); }
     };

@@ -26,6 +26,7 @@ A bar-style **essay reviewer for law students** (Philippines), at **https://revi
 | Admins | The owner can make other people **admin** or **quiz master** (Accounts). The main admin (ADMIN_EMAIL from set-up) can't be changed or turned off by other admins; nobody can change their own account there. |
 | Safe Exam Browser | Owner wants takers to **use SEB**: per-quiz option "Students must use Safe Exam Browser", **on by default for new quizzes**. Outside SEB (quizzes without it), switching tabs / Alt+Tab **warns** as before. Inside SEB leaving is **only recorded** (SEB blocks tabs and other apps; Exam Wizard lesson: a flickering SEB pop-up voided a student). Staff can test quizzes without SEB. |
 | Domain | review.abnjworks.com already points to the server (13.229.161.163, same as quiz.abnjworks.com). |
+| Refunds (PayMongo pages, Dec 2026) | Unused credits or day passes: **money back within 7 days** (unused part of a pack too); used ones and started passes: no. **Credits never expire.** A quiz that failed because of the site: the try is removed and the **credit comes back**. No subscriptions or recurring charges. |
 
 ## How grading works
 1. **Rubric (once per question)**, `src/grading.js` `makeRubric`: the AI turns the guided answer into 3–8 key points, each tagged
@@ -190,6 +191,13 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   plan), its biggest parts in plain words, growth per month and months left (table `storage_log`, one row a day, written when an admin
   opens the dashboard or settings: no timer, so the sleeping Neon database is never woken), and the server disk (`fs.statfs`).
   Dashboard "Storage" box for admins; at 80% a red item in "Needs your attention". Full list in Site settings → Storage.
+- **Policy pages for PayMongo** (PayMongo asked for Privacy Policy, Terms and Conditions, Return/Refund/Cancellation Policy,
+  Recurring Payments Clause, Pricing in PHP, nature of business): public pages `/pricing`, `/terms`, `/privacy`, `/refunds`,
+  made on the server by `src/legal.js` from Site settings (site name, packages and prices, payment methods, and the new
+  **Business details**: `bizName`, `bizEmail`, `bizPhone`, `bizAddress`, shown in "Contact us"). Linked at the bottom of the home,
+  student and quiz master pages and in Buy credits. Privacy follows the Data Privacy Act of 2012 and names the AI services and
+  PayMongo. The texts are a plain-language draft, not legal advice; the owner should have them checked. Refunds themselves are made
+  in the PayMongo dashboard, then the credits are removed in Accounts.
 - **Student guide PDF** (owner asked, Dec 2026: walk takers through signing up, joining a course, taking a quiz and getting a grade,
   in the site's look, "as if talking to a grade schooler"): 11 A4 pages, maroon cover, numbered steps with real screenshots (yellow box =
   where to click), Safe Exam Browser (install, test, open, quit; added when the owner noticed it was missing), ALAC explained,

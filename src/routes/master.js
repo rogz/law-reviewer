@@ -787,7 +787,7 @@ router.get('/storage', adminOnly, async (req, res) => {
 router.get('/settings', adminOnly, async (req, res) => {
   const s = await getSettings();
   res.json({ ok: true, settings: { siteName: s.siteName, studentSignup: s.studentSignup, requireCredits: s.requireCredits, buyInfo: s.buyInfo, sebStrict: s.sebStrict,
-    creditQuestions: s.creditQuestions, creditMinutes: s.creditMinutes, storageLimitMb: s.storageLimitMb, payOnline: !!s.payOnline, packages: payments.cleanPackages(s.packages), payMethods: s.payMethods } });
+    creditQuestions: s.creditQuestions, creditMinutes: s.creditMinutes, storageLimitMb: s.storageLimitMb, bizName: s.bizName, bizEmail: s.bizEmail, bizPhone: s.bizPhone, bizAddress: s.bizAddress, payOnline: !!s.payOnline, packages: payments.cleanPackages(s.packages), payMethods: s.payMethods } });
 });
 
 router.post('/settings', adminOnly, async (req, res) => {
@@ -797,6 +797,13 @@ router.post('/settings', adminOnly, async (req, res) => {
   if (b.creditQuestions !== undefined) patch.creditQuestions = int(b.creditQuestions, 5, 0, 500);
   if (b.creditMinutes !== undefined) patch.creditMinutes = int(b.creditMinutes, 60, 0, 1440);
   if (b.storageLimitMb !== undefined) patch.storageLimitMb = int(b.storageLimitMb, 512, 0, 1048576);
+  if (b.bizName !== undefined) patch.bizName = str(b.bizName, 120);
+  if (b.bizEmail !== undefined) {
+    patch.bizEmail = str(b.bizEmail, 120);
+    if (patch.bizEmail && !emailOk(patch.bizEmail)) throw fail(400, 'EMAIL', 'The contact email does not look right.');
+  }
+  if (b.bizPhone !== undefined) patch.bizPhone = str(b.bizPhone, 60);
+  if (b.bizAddress !== undefined) patch.bizAddress = str(b.bizAddress, 400);
   // online payment: only changed when the page sends it
   if (b.payOnline !== undefined) patch.payOnline = bool(b.payOnline, false);
   if (b.packages !== undefined) patch.packages = payments.cleanPackages(b.packages);
