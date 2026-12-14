@@ -137,6 +137,11 @@ function client(base) {
       ok(grid[0].join() === 'QuestionID,Topic,Question,Part,KeyPoint,Weight,Conclusion,Alternatives,Notes,Status' && grid.length === 1 + kpCount + 1,
         'rubrics CSV: one row per key point, plus an empty row for the question without a rubric');
       ok(grid.some((r) => r[0] === qs[5].qcode && r[4] === ''), 'rubrics CSV: the question without a rubric has a row to fill in');
+      const part = await admin(`/master/courses/${c.id}/rubrics.csv`, { ids: [qs[5].id, qs[0].id] });
+      const pGrid = parseCsv(part.text).filter((r) => r.some((x) => x !== ''));
+      ok(new Set(pGrid.slice(1).map((r) => r[0])).size === 2 && pGrid.slice(1).every((r) => [qs[0].qcode, qs[5].qcode].includes(r[0])), 'rubrics CSV of chosen questions only (the filtered list)');
+      const qlist = (await admin(`/master/courses/${c.id}/questions`)).questions;
+      ok(qlist.every((q) => q.createdAt), 'questions say when they were added (for the "Added" filter)');
       const same = await admin(`/master/courses/${c.id}/rubrics/import`, { csv: dl.text });
       ok(same.ok && same.changes === 0 && same.preview.filter((i) => i.state === 'same').length === 5 && same.preview.find((i) => i.qcode === qs[5].qcode).state === 'empty',
         'uploading it unchanged: nothing to update');

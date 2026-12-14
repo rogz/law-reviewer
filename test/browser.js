@@ -409,6 +409,17 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await mp.selectOption('#bCourse', { label: 'Commercial Law II' });
     await mp.waitForFunction(() => document.querySelector('#bRows').textContent.includes('Dropped question?'));
     ok(true, 'Move to another course: the question is now in the other course');
+    // ── "Added" filter and Download rubrics of the filtered list ──
+    await mp.selectOption('#bAdded', '1');
+    await mp.fill('#bSearch', 'Dropped');
+    const nAll = await mp.evaluate(() => document.querySelectorAll('#bRows tr').length);
+    ok(['Download rubrics (1)', 'Download rubrics'].includes((await mp.textContent('#bRubDown')).trim()) && nAll === 1, 'the Added filter and search narrow the list to the new question');
+    const [dlFile] = await Promise.all([mp.waitForEvent('download'), mp.click('#bRubDown')]);
+    const dlText = require('fs').readFileSync(await dlFile.path(), 'utf8');
+    ok(dlText.split(/\r?\n/).filter((l) => l.trim()).length >= 2 && dlText.includes('Dropped question?') && dlFile.suggestedFilename().endsWith('rubrics.csv'),
+      'Download rubrics: only the question in the list');
+    await mp.selectOption('#bAdded', '');
+    await mp.fill('#bSearch', '');
     // ── Rubrics spreadsheet: upload a rubric written in Excel ──
     const dropCode = (await mp.locator('#bRows tr', { hasText: 'Dropped question?' }).locator('td').first().textContent()).trim();
     const rubricCsv = 'QuestionID,Topic,Question,Part,KeyPoint,Weight,Conclusion,Alternatives,Notes,Status\n'

@@ -177,6 +177,9 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   only rubrics that changed are saved (`normalizeRubric` compared), "Approve the changed rubrics" (default on: approved, Verify later;
   off: Check rubric). Problems (unknown ID, wrong Part, bad Weight, rows of one question apart) skip that question. Dropping a file
   with a KeyPoint column on the bank page opens this upload, not the questions upload.
+  Download rubrics follows the bank's filters (owner asked to download only the new questions): it sends the ids in the list
+  (`POST /master/courses/:id/rubrics.csv { ids }`; all of them = plain GET) and says "Download rubrics (N)" when filtered. New filter
+  **Added**: today / last 7 days / last 30 days (`createdAt`). Uploading a smaller file leaves the other questions as they are.
 - **Storage monitor** (owner asked, Dec 2026: "monitor the site storage usage"): everything (questions, answers, photos, course
   pictures) lives in the Neon database, so that is what fills up; the server disk only holds the app. `src/storage.js`, `GET
   /master/storage` (admins): database size vs Site settings "Database size limit (MB)" (`storageLimitMb`, default 512 = Neon free

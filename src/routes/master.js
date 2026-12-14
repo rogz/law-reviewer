@@ -166,7 +166,7 @@ router.post('/courses/:id/remove-student', async (req, res) => {
 
 const publicQuestion = (q) => ({
   id: q.id, courseId: q.course_id, qcode: q.qcode, topic: q.topic, question: q.question, guidedAnswer: q.guided_answer, points: Number(q.points),
-  rubric: q.rubric, rubricStatus: q.rubric_status, rubricVerified: q.rubric_status === 'approved' && q.rubric_verified, rubricModel: q.rubric_model, archived: q.archived, updatedAt: q.updated_at,
+  rubric: q.rubric, rubricStatus: q.rubric_status, rubricVerified: q.rubric_status === 'approved' && q.rubric_verified, rubricModel: q.rubric_model, archived: q.archived, createdAt: q.created_at, updatedAt: q.updated_at,
 });
 
 router.get('/courses/:id/questions', async (req, res) => {
@@ -310,9 +310,12 @@ router.get('/courses/:id/questions.csv', async (req, res) => {
 const RUBRIC_COLS = ['QuestionID', 'Topic', 'Question', 'Part', 'KeyPoint', 'Weight', 'Conclusion', 'Alternatives', 'Notes', 'Status'];
 const statusLabel = (q) => (q.rubric_status === 'approved' ? (q.rubric_verified ? 'Verified' : 'Approved') : q.rubric_status === 'draft' ? 'Check rubric' : 'No rubric');
 
-router.get('/courses/:id/rubrics.csv', async (req, res) => {
+// GET: every question of the course. POST { ids }: only those questions (the list on the bank page after its filters).
+async function rubricsCsv(req, res) {
   const c = await getCourse(req.params.id);
-  const qs = await db.many('SELECT * FROM questions WHERE course_id = $1 AND NOT archived ORDER BY qcode', [c.id]);
+  const ids = req.method === 'POST' && Array.isArray(req.body && req.body.ids) ? req.body.ids.filter(isUuid).slice(0, 5000) : null;
+  const qs = ids ? await db.many('SELECT * FROM questions WHERE course_id = $1 AND NOT archived AND id = ANY($2::uuid[]) ORDER BY qcode', [c.id, ids])
+    : await db.many('SELECT * FROM questions WHERE course_id = $1 AND NOT archived ORDER BY qcode', [c.id]);
   const rows = [RUBRIC_COLS];
   for (const q of qs) {
     const r = q.rubric || { key_points: [] };
@@ -321,7 +324,9 @@ router.get('/courses/:id/rubrics.csv', async (req, res) => {
       i ? '' : r.conclusion || '', i ? '' : (r.alternatives || []).join(' | '), i ? '' : r.notes || '', i ? '' : statusLabel(q)]));
   }
   res.set('Content-Disposition', `attachment; filename="${c.name.replace(/[^\w -]/g, '')} rubrics.csv"`).type('text/csv').send(toCsv(rows));
-});
+}
+router.get('/courses/:id/rubrics.csv', rubricsCsv);
+router.post('/courses/:id/rubrics.csv', express.json({ limit: '1mb' }), rubricsCsv);
 
 /** Reads a rubrics CSV into one entry per question: { qcode, rows, rubric | problems }. */
 function readRubricCsv(text) {

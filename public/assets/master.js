@@ -281,10 +281,11 @@
           ${drafts.length ? `<button class="btn small" id="bApproveAll">Approve all ${drafts.length} rubric${drafts.length === 1 ? '' : 's'}</button>` : ''}
           ${unverified.length ? `<span class="small muted">${unverified.length} to verify later</span>` : ''}
           <button class="btn small" id="bMove" title="Move the questions in the list below to another course">Move to another course</button>
-          <a class="btn small" href="/api/master/courses/${state.courseId}/rubrics.csv" title="All the rubrics of this course in one spreadsheet, to edit and upload again">Download rubrics</a>
+          <button class="btn small" id="bRubDown" title="The rubrics of the questions in the list below (after the filters) in one spreadsheet, to edit and upload again">Download rubrics</button>
           <button class="btn small" id="bRubUp" title="Upload the rubrics spreadsheet after editing it">Upload rubrics</button>
           <select id="bState" style="width:auto;margin-left:auto"><option value="">All rubrics</option><option value="none">No rubric</option><option value="draft">Check rubric</option>
             <option value="unverified">Verify later</option><option value="verified">Verified</option></select>
+          <select id="bAdded" style="width:auto" title="When the question was added"><option value="">Any date</option><option value="1">Added today</option><option value="7">Added in the last 7 days</option><option value="30">Added in the last 30 days</option></select>
           <select id="bTopic" style="width:auto"><option value="">All topics</option>${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
           <input type="search" id="bSearch" placeholder="Search" style="max-width:200px">
         </div>
@@ -293,8 +294,13 @@
       <div class="tablewrap"><table class="list"><thead><tr><th>ID</th><th>Topic</th><th>Question</th><th>Points</th><th>Rubric</th><th></th></tr></thead><tbody id="bRows"></tbody></table></div></div>`;
     let shown = [];
     const draw = () => {
-      const t = $('#bTopic').value, s = $('#bSearch').value.trim().toLowerCase(), st = $('#bState').value;
-      const rows = shown = bank.filter((q) => (!t || q.topic === t) && (!st || (!q.archived && rubricState(q) === st)) && (!s || (q.qcode + ' ' + q.question + ' ' + q.topic).toLowerCase().includes(s)));
+      const t = $('#bTopic').value, s = $('#bSearch').value.trim().toLowerCase(), st = $('#bState').value, days = Number($('#bAdded').value);
+      const since = days ? (days === 1 ? new Date(new Date().setHours(0, 0, 0, 0)) : new Date(Date.now() - days * 86400000)) : null;
+      const rows = shown = bank.filter((q) => (!t || q.topic === t) && (!st || (!q.archived && rubricState(q) === st)) && (!since || new Date(q.createdAt) >= since)
+        && (!s || (q.qcode + ' ' + q.question + ' ' + q.topic).toLowerCase().includes(s)));
+      const forCsv = rows.filter((q) => !q.archived);
+      $('#bRubDown').textContent = forCsv.length < active.length ? `Download rubrics (${forCsv.length})` : 'Download rubrics';
+      $('#bRubDown').disabled = !forCsv.length;
       $('#bRows').innerHTML = rows.length ? rows.map((q) => `<tr${q.archived ? ' style="opacity:.5"' : ''}><td class="nowrap"><b>${esc(q.qcode)}</b></td><td>${esc(q.topic)}</td>
         <td><div class="clamp">${esc(q.question)}</div></td><td class="num">${pts(q.points)}</td><td>${q.archived ? '<span class="tag grey">Archived</span>' : rubricTag(q.rubricStatus, q.rubricVerified)}</td>
         <td><button class="btn small" data-q="${q.id}">Open</button></td></tr>`).join('') : '<tr><td colspan="6" class="empty">No questions yet. Drag a CSV file onto this page, or use Upload CSV or + Add question. <a href="/assets/sample-questions.csv" download="sample-questions.csv">Download a sample CSV</a> to see the format.</td></tr>';
@@ -302,7 +308,24 @@
     };
     draw();
     if (state.bankFilter) { $('#bState').value = state.bankFilter; state.bankFilter = ''; draw(); }
-    $('#bTopic').onchange = draw; $('#bSearch').oninput = draw; $('#bState').onchange = draw;
+    $('#bTopic').onchange = draw; $('#bSearch').oninput = draw; $('#bState').onchange = draw; $('#bAdded').onchange = draw;
+    // Download rubrics: only the questions in the list (all of them when no filter is on)
+    $('#bRubDown').onclick = async () => {
+      const ids = shown.filter((q) => !q.archived).map((q) => q.id);
+      const all = ids.length === active.length;
+      try {
+        const res = await fetch('/api/master/courses/' + state.courseId + '/rubrics.csv', { method: all ? 'GET' : 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: all ? undefined : JSON.stringify({ ids }) });
+        if (!res.ok) throw new Error('The download did not work. Reload the page and try again.');
+        const m = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(await res.blob());
+        a.download = m ? m[1] : 'rubrics.csv';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        toast(`Rubrics of ${ids.length} question${ids.length === 1 ? '' : 's'} downloaded`);
+      } catch (e) { toast(e.message, true); }
+    };
     $('#bMove').onclick = () => moveQuestions(shown.filter((q) => !q.archived), list);
     if ($('#bApproveAll')) $('#bApproveAll').onclick = async () => {
       if (!(await confirmBox('Approve all rubrics', `Approve the ${drafts.length} rubric${drafts.length === 1 ? '' : 's'} waiting to be checked? These questions can then be drawn in quizzes right away. Each one is marked “Verify later” until you open it, tick “Verified” and press Save. Use the “Verify later” filter to find them.`, 'Approve all'))) return;
@@ -426,9 +449,9 @@
     const name = ((state.courseList || []).find((c) => c.id === state.courseId) || {}).name || 'this course';
     const d = dialog('Upload rubrics (CSV)', `
       <ol style="margin:0 0 12px;padding-left:20px">
-        <li>Click <b>Download rubrics</b> on the Question bank page: all the rubrics of ${esc(name)}, one row per key point.</li>
+        <li>Click <b>Download rubrics</b> on the Question bank page: the rubrics of the questions in the list (use the filters, e.g. <b>Added today</b> or <b>No rubric</b>, to get only those), one row per key point.</li>
         <li>Edit it in Excel or Google Sheets: change the key points and weights, add rows for new key points, delete rows to remove them.</li>
-        <li>Save it as <b>CSV UTF-8</b> and drop it here. Only the rubrics you changed are updated.</li></ol>
+        <li>Save it as <b>CSV UTF-8</b> and drop it here. Only the rubrics you changed are updated; questions not in the file stay as they are.</li></ol>
       <table class="list" style="margin-bottom:12px"><thead><tr><th>Column</th><th>What to put</th></tr></thead><tbody>
         <tr><td><b>QuestionID</b></td><td>Which question the row belongs to (don't change it)</td></tr>
         <tr><td><b>Part</b></td><td>Answer, Legal basis, Application or Conclusion</td></tr>
