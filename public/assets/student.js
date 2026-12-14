@@ -153,8 +153,21 @@
 
   // ── Buying credits (PayMongo) ──
   /** Credits on the left, day passes on the right, each cheapest first (one under the other on phones). */
+  /** The grey line under a choice: what a pass gives, and credits only when the name does not already say them. */
+  function sub(p) {
+    const name = String(p.name || '').toLowerCase();
+    const bits = [];
+    if (p.dayPasses) {
+      const n = p.dayPasses, d = p.passDays || 1;
+      bits.push(d === 1 ? (n === 1 ? 'Unlimited quizzes for 24 hours' : `${n} separate days of unlimited quizzes (24 hours each)`)
+        : n === 1 ? `Unlimited quizzes, ${d} days in a row` : `${n} passes of ${d} days in a row of unlimited quizzes`);
+    }
+    if (p.credits && !new RegExp('\\b' + p.credits + '\\s*(free\\s*)?credits?\\b').test(name)) bits.push(p.credits + ' credit' + (p.credits === 1 ? '' : 's'));
+    return bits.join(' + ');
+  }
+
   function shopColumns() {
-    const card = (p) => `<button type="button" class="card pkg-card" data-buy="${esc(p.id)}"><b>${esc(p.name)}</b>${what(p).toLowerCase() === p.name.trim().toLowerCase() ? '' : `<span class="muted small">${esc(what(p))}</span>`}<span class="price">${peso(p.price)}</span></button>`;
+    const card = (p) => `<button type="button" class="card pkg-card" data-buy="${esc(p.id)}"><b>${esc(p.name)}</b>${sub(p) ? `<span class="muted small">${esc(sub(p))}</span>` : ''}<span class="price">${peso(p.price)}</span></button>`;
     const byPrice = (a, b) => a.price - b.price;
     const groups = [['Credits', shopInfo.packages.filter((p) => !p.dayPasses).sort(byPrice)], ['Passes', shopInfo.packages.filter((p) => p.dayPasses).sort((a, b) => (a.passDays || 1) - (b.passDays || 1) || a.price - b.price)]]
       .filter(([, list]) => list.length);
