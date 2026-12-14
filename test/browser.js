@@ -179,6 +179,17 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await sebPage.goto(page.url());
     await sebPage.locator('#ans-1').waitFor();
     ok(await sebPage.locator('a.btn[href="/seb-quit"]').isVisible() && (await sebPage.textContent('#out')).includes('Print does nothing?'), 'in Safe Exam Browser: the result offers Quit Safe Exam Browser and how to print');
+    // Safe Exam Browser on Mac: print() does nothing, so Print explains what to do
+    await sebPage.evaluate(() => { window.print = () => {}; });
+    await sebPage.click('#printBtn');
+    await sebPage.locator('.dialog:has-text("Printing is not available here")').waitFor();
+    ok(await sebPage.locator('.dialog .ft button:has-text("Quit Safe Exam Browser")').isVisible(), 'Mac Safe Exam Browser: Print that does nothing shows how to print instead');
+    await sebPage.click('.dialog .ft button:has-text("Stay here")');
+    // where printing works (Windows), no message
+    await sebPage.evaluate(() => { window.print = () => { window.onbeforeprint(); window.onafterprint(); }; });
+    await sebPage.click('#printBtn');
+    await sebPage.waitForTimeout(1200);
+    ok(!(await sebPage.locator('.dialog:has-text("Printing is not available here")').count()), 'where printing works, Print shows no message');
     await sebCtx.close();
 
     // ── Retake: choose the same questions as the last try ──

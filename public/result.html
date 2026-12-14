@@ -16,7 +16,16 @@
 (function () {
   const { $, esc, api, toast, pct, pts, meterClass, gradingHtml, fmtDate } = App;
   const id = new URLSearchParams(location.search).get('id');
-  let timer = null;
+  let timer = null, printing = false;
+
+  function cannotPrint(inSeb) {
+    App.dialog('Printing is not available here', inSeb
+      ? `<p style="margin-top:0">Safe Exam Browser does not allow printing on this computer (this happens on Mac).</p>
+         <ol style="padding-left:20px;margin:0"><li>Click <b>Quit Safe Exam Browser</b>.</li><li>Open <b>${esc(location.host)}</b> in your usual browser (Safari or Chrome) and sign in.</li>
+         <li>Go to <b>My results</b>, open this quiz and click <b>Print</b>.</li></ol>`
+      : `<p style="margin-top:0">This browser did not open a print window. Try pressing <b>Ctrl+P</b> (or <b>Cmd+P</b> on a Mac), or open this page in Chrome, Safari or Edge.</p>`,
+      { buttons: inSeb ? [{ label: 'Stay here' }, { label: 'Quit Safe Exam Browser', primary: true, onClick: () => { location.href = '/seb-quit'; } }] : [{ label: 'OK', primary: true }] });
+  }
 
   function answerHtml(a, staff) {
     const status = a.gradeStatus === 'done' ? (a.pointsEarned === null ? '' : `<b class="num">${pts(a.pointsEarned)} / ${pts(a.pointsMax)}</b>`)
@@ -56,7 +65,7 @@
       </div>
       ${r.pending ? `<div class="note info" style="margin-top:12px">Grading ${r.pending} answer${r.pending === 1 ? '' : 's'}… this page updates by itself.${r.scorePct !== null ? ' The score above counts only what is graded so far.' : ''}</div>` : ''}
       ${!r.visible && r.status !== 'VOIDED' ? '<div class="note info" style="margin-top:12px">Your quiz master will release the scores and feedback later.</div>' : ''}
-      <div class="row no-print" style="margin-top:12px"><a class="btn" href="${staff ? 'javascript:history.back()' : '/student#results'}">← Back</a><button class="btn" onclick="print()">Print</button>${inSeb ? '<a class="btn" href="/seb-quit">Quit Safe Exam Browser</a>' : ''}</div>
+      <div class="row no-print" style="margin-top:12px"><a class="btn" href="${staff ? 'javascript:history.back()' : '/student#results'}">← Back</a><button class="btn" id="printBtn">Print</button>${inSeb ? '<a class="btn" href="/seb-quit">Quit Safe Exam Browser</a>' : ''}</div>
       ${inSeb ? '<div class="note info no-print" style="margin-top:10px">Print does nothing? Safe Exam Browser may not allow printing on your computer. Click <b>Quit Safe Exam Browser</b>, then sign in on your usual browser, open <b>My results</b> and print from there.</div>' : ''}
     </div></div>`;
     $('#out').innerHTML = head + r.answers.map((a) => answerHtml(a, staff)).join('');
@@ -64,7 +73,13 @@
     clearTimeout(timer);
     if (r.pending) timer = setTimeout(() => load().catch(() => {}), 5000);
     // Printing: open the guided answers so they are on paper too, then fold them back
-    window.onbeforeprint = () => document.querySelectorAll('#out details:not([open])').forEach((d) => { d.open = true; d.dataset.printOpened = '1'; });
+    window.onbeforeprint = () => { printing = true; document.querySelectorAll('#out details:not([open])').forEach((d) => { d.open = true; d.dataset.printOpened = '1'; }); };
+    // Some browsers ignore print() without a word (Safe Exam Browser on Mac): when no print window opened, say what to do instead
+    $('#printBtn').onclick = () => {
+      printing = false;
+      try { window.print(); } catch (e) { /* blocked */ }
+      setTimeout(() => { if (!printing) cannotPrint(inSeb); }, 800);
+    };
     window.onafterprint = () => document.querySelectorAll('#out details[data-print-opened]').forEach((d) => { d.open = false; delete d.dataset.printOpened; });
   }
 
