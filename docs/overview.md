@@ -205,6 +205,8 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   (`POST /student/start-pass`, only when no pass is on) or by itself when they start a quiz with no credits left (day pass first,
   else the shortest). Once started it cannot be paused. Accounts → Credits & passes has "Days each" to add one by hand; Pricing
   shows "3 days in a row (72 hours)".
+  The owner's existing choices named "2-Day Pass", "7-Day Pass + 2 Free Credits"… had been saved as N separate day passes; at the
+  first start after this change they become 1 pass of N days (`payments.upgradeDayPassPackages`, once, flag `passesUpgraded`).
 - **Contact us form, no email on the site** (owner, Dec 2026: "I don't want my email to be exposed online"): public `/contact` page
   (name, email to reply to, subject, message; filled in for signed-in users) instead of a mailto link; the policy pages say "send us a
   message through our Contact us page". `POST /api/contact` (`src/routes/contact.js`): at most 5 per hour from one address, a hidden

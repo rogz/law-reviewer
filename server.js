@@ -155,6 +155,7 @@ async function main() {
   if (process.env.AI_FAKE === '1') require('./src/fake-ai').install();
   await db.connect();
   await ensureAdmin();
+  await require('./src/payments').upgradeDayPassPackages();
   await db.query('DELETE FROM sessions WHERE expires_at < now()');
   const port = Number(process.env.PORT || 3000);
   const host = process.env.HOST || undefined;

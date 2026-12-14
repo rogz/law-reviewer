@@ -427,7 +427,17 @@ function client(base) {
       ok(pricing.includes('a 7-day pass') && pricing.includes('1 day pass') && pricing.includes('7 days (168 hours)'), 'Pricing: the 7-day pass and how passes work');
       const payments = require('../src/payments');
       ok(payments.describe({ credits: 0, dayPasses: 2, passDays: 3 }) === '2 × 3-day passes', 'a package of 2 three-day passes is described in words');
-      await db.query(`DELETE FROM settings WHERE key = 'packages'`); require('../src/settings').clearCache();
+      // the owner's packages from before multi-day passes ("2-Day Pass" = 2 day passes) become passes of N days in a row, once
+      await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '',
+        packages: [{ name: '1-Day Pass', credits: 0, dayPasses: 1, price: 150 }, { name: '2-Day Pass', credits: 0, dayPasses: 2, price: 290 },
+          { name: '7-Day Pass + 2 Free Credits', credits: 2, dayPasses: 7, price: 800 }, { name: '3 day passes bundle', credits: 0, dayPasses: 5, price: 400 }] });
+      ok(await payments.upgradeDayPassPackages() === 2, 'old "N-Day Pass" choices are found (2 of them)');
+      let up = (await admin('/master/settings')).settings.packages;
+      ok(up[1].dayPasses === 1 && up[1].passDays === 2 && up[2].dayPasses === 1 && up[2].passDays === 7 && up[2].credits === 2 && up[0].passDays === 1 && up[3].dayPasses === 5,
+        '"2-Day Pass" is now 1 pass of 2 days; free credits kept; other choices untouched');
+      await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '', packages: [{ name: '2-Day Pass', credits: 0, dayPasses: 2, price: 290 }] });
+      ok(await payments.upgradeDayPassPackages() === 0, 'it runs only once');
+      await db.query(`DELETE FROM settings WHERE key IN ('packages', 'passesUpgraded')`); require('../src/settings').clearCache();
     }
 
     // ── Storage monitor ──

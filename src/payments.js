@@ -137,4 +137,24 @@ function stop() { clearInterval(timer); timer = null; }
 const publicPayment = (p) => ({ id: p.id, status: p.status, name: p.package.name, credits: p.package.credits, dayPasses: p.package.dayPasses, passDays: p.package.passDays || 1,
   amount: p.amount / 100, reference: p.reference, method: p.method, live: p.live, createdAt: p.created_at, paidAt: p.paid_at });
 
-module.exports = { passText, describe, shop, startCheckout, settle, checkPending, start, stop, mode, cleanPackages, publicPayment, METHODS, DEFAULT_METHODS };
+/**
+ * One time, when multi-day passes came (Dec 2026): packages the owner had named "2-Day Pass", "7-Day Pass + 2 Free Credits"…
+ * were saved as N separate day passes. They meant N days in a row, so they become 1 pass of N days. Runs once (passesUpgraded).
+ */
+async function upgradeDayPassPackages() {
+  const { saveSettings } = require('./settings');
+  const s = await getSettings();
+  if (s.passesUpgraded) return 0;
+  let changed = 0;
+  const packages = (Array.isArray(s.packages) ? s.packages : []).map((p) => {
+    const m = /(\d+)\s*-?\s*days?\s*pass/i.exec(String(p.name || ''));
+    const n = Math.floor(Number(p.dayPasses) || 0);
+    if (m && Number(m[1]) === n && n > 1 && n <= 31 && (Math.floor(Number(p.passDays) || 1) === 1)) { changed++; return { ...p, dayPasses: 1, passDays: n }; }
+    return p;
+  });
+  await saveSettings(changed ? { packages, passesUpgraded: true } : { passesUpgraded: true });
+  if (changed) console.log(`Packages: ${changed} "N-Day Pass" choice(s) turned into passes of N days in a row.`);
+  return changed;
+}
+
+module.exports = { upgradeDayPassPackages, passText, describe, shop, startCheckout, settle, checkPending, start, stop, mode, cleanPackages, publicPayment, METHODS, DEFAULT_METHODS };
