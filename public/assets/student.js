@@ -1,12 +1,12 @@
 /* Student dashboard: quizzes by course, results, and joining courses. */
 (function () {
   'use strict';
-  const { $, $$, esc, api, toast, dialog, fmtDate, pct } = App;
+  const { $, $$, esc, api, toast, dialog, confirmBox, fmtDate, pct, passText, passesText, passCount } = App;
   let data = null;
   let catalog = [];
   let shopInfo = null;
   const peso = (n) => '₱' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-  const what = (p) => [p.credits ? p.credits + ' credit' + (p.credits === 1 ? '' : 's') : '', p.dayPasses ? p.dayPasses + ' day pass' + (p.dayPasses === 1 ? '' : 'es') : ''].filter(Boolean).join(' + ');
+  const what = (p) => [p.credits ? p.credits + ' credit' + (p.credits === 1 ? '' : 's') : '', passText(p.dayPasses, p.passDays)].filter(Boolean).join(' + ');
   const TABS = ['quizzes', 'results', 'courses', 'browse'];
 
   const STATUS = { open: ['Open', 'ok'], upcoming: ['Opens later', 'warn'], closed: ['Closed', 'grey'] };
@@ -30,11 +30,14 @@
   function walletHtml(w) {
     if (!w || !w.required) return '';
     const buy = shopInfo && shopInfo.enabled ? '<button class="btn primary" id="buyBtn">Buy credits</button>' : '';
+    const n = passCount(w);
     const bits = [`<div class="stat"><b>${w.credits}</b><span>Credit${w.credits === 1 ? '' : 's'} (each quiz shows its price)</span></div>`,
-      `<div class="stat"><b>${w.dayPasses}</b><span>Day pass${w.dayPasses === 1 ? '' : 'es'} not used yet</span></div>`];
-    if (w.passUntil) bits.unshift(`<div class="stat"><b>Day pass on</b><span>Until ${esc(fmtDate(w.passUntil))}</span></div>`);
-    const help = w.canStart ? '<div class="small muted" style="margin-top:8px">A day pass gives 24 hours of quizzes. It starts when you start a quiz with no credits left.</div>'
-      : `<div class="note bad" style="margin-top:10px"><b>You have no credits or day pass left.</b> ${buy ? 'Press <b>Buy credits</b> to get more.' : w.buyInfo ? esc(w.buyInfo) : 'Ask your quiz master how to get more.'}${buy && w.buyInfo ? `<div class="small" style="margin-top:4px">${esc(w.buyInfo)}</div>` : ''}</div>`;
+      `<div class="stat"><b>${n}</b><span>${n ? 'Not used yet: ' + esc(passesText(w.dayPasses, w.longPasses)) : 'Passes not used yet'}</span></div>`];
+    if (w.passUntil) bits.unshift(`<div class="stat"><b>Pass on</b><span>Unlimited quizzes until ${esc(fmtDate(w.passUntil))}</span></div>`);
+    const kinds = [...new Set([].concat(w.dayPasses ? [1] : [], w.longPasses || []))];
+    const startBtns = !w.passUntil && kinds.length ? `<div class="row" style="gap:8px;margin-top:10px">${kinds.map((d) => `<button class="btn small" data-startpass="${d}">Start my ${d === 1 ? 'day' : d + '-day'} pass now</button>`).join('')}</div>` : '';
+    const help = w.canStart ? `${startBtns}<div class="small muted" style="margin-top:8px">A pass gives unlimited quizzes for its days in a row (24 hours a day). It starts when you press <b>Start my pass now</b>, or by itself when you start a quiz with no credits left.</div>`
+      : `<div class="note bad" style="margin-top:10px"><b>You have no credits or pass left.</b> ${buy ? 'Press <b>Buy credits</b> to get more.' : w.buyInfo ? esc(w.buyInfo) : 'Ask your quiz master how to get more.'}${buy && w.buyInfo ? `<div class="small" style="margin-top:4px">${esc(w.buyInfo)}</div>` : ''}</div>`;
     return `<div class="panel" id="wallet"><div class="hd"><h2>My credits</h2>${buy}</div><div class="bd"><div class="statgrid">${bits.join('')}</div>${help}
       ${w.canStart && w.buyInfo ? `<details style="margin-top:8px"><summary class="small" style="cursor:pointer">How to get more</summary><p class="small pre">${esc(w.buyInfo)}</p></details>` : ''}</div></div>`;
   }
@@ -153,14 +156,14 @@
   function shopColumns() {
     const card = (p) => `<button type="button" class="card pkg-card" data-buy="${esc(p.id)}"><b>${esc(p.name)}</b>${what(p).toLowerCase() === p.name.trim().toLowerCase() ? '' : `<span class="muted small">${esc(what(p))}</span>`}<span class="price">${peso(p.price)}</span></button>`;
     const byPrice = (a, b) => a.price - b.price;
-    const groups = [['Credits', shopInfo.packages.filter((p) => !p.dayPasses).sort(byPrice)], ['Day passes', shopInfo.packages.filter((p) => p.dayPasses).sort(byPrice)]]
+    const groups = [['Credits', shopInfo.packages.filter((p) => !p.dayPasses).sort(byPrice)], ['Passes', shopInfo.packages.filter((p) => p.dayPasses).sort((a, b) => (a.passDays || 1) - (b.passDays || 1) || a.price - b.price)]]
       .filter(([, list]) => list.length);
     return `<div class="shop-cols${groups.length > 1 ? ' two' : ''}">${groups.map(([title, list]) => `<div class="shop-col"><h3>${title}</h3><div class="shop">${list.map(card).join('')}</div></div>`).join('')}</div>`;
   }
 
   function openShop() {
     const d = dialog('Buy credits', `${shopInfo.testMode ? '<div class="note warn" style="margin-top:0">Test mode: no real money is charged.</div>' : ''}
-      <p style="margin-top:0">Each quiz shows how many credits it costs. A day pass = 24 hours of quizzes of any size, starting when you start a quiz with it.</p>
+      <p style="margin-top:0">Each quiz shows how many credits it costs. A pass = unlimited quizzes of any size for its days in a row (a day pass = 24 hours, a 7-day pass = 7 days), starting when you choose.</p>
       ${shopColumns()}
       <p class="small muted" style="margin-bottom:0">You pay on PayMongo's secure page with GCash, Maya, QR Ph or a card, then come back here. Your credits are added by themselves.
         Prices are in Philippine pesos (PHP), one-time payments only (nothing is charged again). By buying you agree to our <a href="/terms" target="_blank">Terms</a>
@@ -209,6 +212,13 @@
     [data, catalog, shopInfo] = await Promise.all([api('/student/home'), api('/student/catalog').then((r) => r.courses), api('/student/shop')]);
     renderQuizzes(); renderResults(); renderCourses(); renderBrowse(); showTab();
     if ($('#buyBtn')) $('#buyBtn').onclick = openShop;
+    $$('[data-startpass]').forEach((b) => { b.onclick = () => startPass(Number(b.dataset.startpass)); });
+  }
+
+  async function startPass(days) {
+    const end = fmtDate(new Date(Date.now() + days * 24 * 3600e3));
+    if (!(await confirmBox('Start your pass now?', `Your ${days === 1 ? 'day' : days + '-day'} pass starts now and gives unlimited quizzes until about ${end}. The days keep running even when you are not taking quizzes, and the pass cannot be paused.`, 'Start my pass'))) return;
+    try { const r = await api('/student/start-pass', { days }); toast('Pass on until ' + fmtDate(r.passUntil)); await load(); } catch (e) { toast(e.message, true); }
   }
 
   (async () => {

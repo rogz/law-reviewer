@@ -236,5 +236,14 @@
     </div>`;
   }
 
-  window.App = { $, $$, esc, api, toast, dialog, confirmBox, fmtDate, toLocalInput, fromLocalInput, copyText, renderTopbar, requireRole, homeFor, displayName, avatarHtml, paintMe, shrinkImage, courseCover, pct, pts, meterClass, gradingHtml };
+  /** Passes in words: passText(1, 7) = "a 7-day pass", passText(2) = "2 day passes". */
+  const passText = (n, days) => { days = Number(days) || 1; return !n ? '' : days > 1 ? (n === 1 ? 'a ' + days + '-day pass' : n + ' × ' + days + '-day passes') : n + ' day pass' + (n === 1 ? '' : 'es'); };
+  /** All unused passes: day passes, then multi-day passes by length (e.g. "1 day pass, 2 × 7-day passes"). */
+  const passesText = (dayPasses, longPasses) => {
+    const by = {}; (longPasses || []).forEach((d) => { by[d] = (by[d] || 0) + 1; });
+    return [passText(dayPasses, 1)].concat(Object.keys(by).map(Number).sort((a, b) => a - b).map((d) => passText(by[d], d))).filter(Boolean).join(', ');
+  };
+  const passCount = (w) => (w.dayPasses || 0) + ((w.longPasses || []).length);
+
+  window.App = { passText, passesText, passCount, $, $$, esc, api, toast, dialog, confirmBox, fmtDate, toLocalInput, fromLocalInput, copyText, renderTopbar, requireRole, homeFor, displayName, avatarHtml, paintMe, shrinkImage, courseCover, pct, pts, meterClass, gradingHtml };
 })();

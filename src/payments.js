@@ -7,6 +7,7 @@
 // sk_test_… = test mode (no real money), sk_live_… = real payments.
 const crypto = require('crypto');
 const db = require('./db');
+const credits = require('./credits');
 const { getSettings } = require('./settings');
 const { fail } = require('./util');
 
@@ -18,13 +19,14 @@ const EXPIRE_HOURS = 24; // a checkout not paid by then is marked expired
 const key = () => process.env.PAYMONGO_SECRET_KEY || '';
 const mode = () => (/^sk_live_/.test(key()) ? 'live' : /^sk_test_/.test(key()) ? 'test' : key() ? 'unknown' : 'none');
 
-/** Packages from Site settings, cleaned: { id, name, credits, dayPasses, price } (price in pesos). */
+/** Packages from Site settings, cleaned: { id, name, credits, dayPasses, passDays, price } (price in pesos; passDays = days each pass lasts). */
 function cleanPackages(list) {
   return (Array.isArray(list) ? list : []).slice(0, 12).map((p, i) => ({
     id: String(p.id || 'p' + (i + 1)).replace(/[^\w-]/g, '').slice(0, 20) || 'p' + (i + 1),
     name: String(p.name || '').trim().slice(0, 60),
     credits: Math.max(0, Math.min(1000, Math.floor(Number(p.credits) || 0))),
     dayPasses: Math.max(0, Math.min(365, Math.floor(Number(p.dayPasses) || 0))),
+    passDays: Math.max(1, Math.min(31, Math.floor(Number(p.passDays) || 1))),
     price: Math.round(Math.max(0, Math.min(100000, Number(p.price) || 0)) * 100) / 100,
   })).filter((p) => p.name && p.price >= 20 && (p.credits || p.dayPasses)); // PayMongo's smallest payment is ₱20
 }
@@ -85,7 +87,9 @@ async function startCheckout(user, packageId, baseUrl) {
   return { paymentId: id, checkoutUrl: url };
 }
 
-const describe = (p) => [p.credits ? p.credits + ' credit' + (p.credits === 1 ? '' : 's') : '', p.dayPasses ? p.dayPasses + ' day pass' + (p.dayPasses === 1 ? '' : 'es') : ''].filter(Boolean).join(' + ');
+/** "3 day passes", "1 7-day pass" → "a 7-day pass", "2 × 3-day passes". */
+const passText = (n, days = 1) => (!n ? '' : days > 1 ? (n === 1 ? `a ${days}-day pass` : `${n} × ${days}-day passes`) : n + ' day pass' + (n === 1 ? '' : 'es'));
+const describe = (p) => [p.credits ? p.credits + ' credit' + (p.credits === 1 ? '' : 's') : '', passText(p.dayPasses, p.passDays || 1)].filter(Boolean).join(' + ');
 
 /**
  * Asks PayMongo about one pending payment and adds the credits if it was paid. Safe to call any number of times:
@@ -106,9 +110,9 @@ async function settle(paymentId) {
         [pay.id, paid.id || null, (paid.attributes.source && paid.attributes.source.type) || null]);
       if (!r.rows.length) return; // another check got there first
       if (amount !== undefined && Number(amount) !== Number(pay.amount)) console.warn('PayMongo amount differs', pay.id, amount, pay.amount);
-      await t.query('UPDATE users SET credits = credits + $2, day_passes = day_passes + $3 WHERE id = $1', [pay.user_id, p.credits, p.dayPasses]);
-      await t.query('INSERT INTO credit_log (user_id, credits, day_passes, note) VALUES ($1, $2, $3, $4)',
-        [pay.user_id, p.credits, p.dayPasses, `Bought online: ${p.name} (₱${(pay.amount / 100).toFixed(2)}, ${pay.reference})`]);
+      await credits.addTo(t, pay.user_id, p.credits || 0, p.dayPasses || 0, p.passDays || 1);
+      await t.query('INSERT INTO credit_log (user_id, credits, day_passes, pass_days, note) VALUES ($1, $2, $3, $4, $5)',
+        [pay.user_id, p.credits, p.dayPasses, p.passDays || 1, `Bought online: ${p.name} (₱${(pay.amount / 100).toFixed(2)}, ${pay.reference})`]);
     });
   } else if (a.status === 'inactive' || Date.now() - new Date(pay.created_at) > EXPIRE_HOURS * 3600e3) {
     await db.query(`UPDATE payments SET status = 'expired' WHERE id = $1 AND status = 'pending'`, [pay.id]);
@@ -130,7 +134,7 @@ let timer = null;
 function start() { if (!timer) timer = setInterval(() => { checkPending().catch(() => {}); }, 60000); }
 function stop() { clearInterval(timer); timer = null; }
 
-const publicPayment = (p) => ({ id: p.id, status: p.status, name: p.package.name, credits: p.package.credits, dayPasses: p.package.dayPasses,
+const publicPayment = (p) => ({ id: p.id, status: p.status, name: p.package.name, credits: p.package.credits, dayPasses: p.package.dayPasses, passDays: p.package.passDays || 1,
   amount: p.amount / 100, reference: p.reference, method: p.method, live: p.live, createdAt: p.created_at, paidAt: p.paid_at });
 
-module.exports = { shop, startCheckout, settle, checkPending, start, stop, mode, cleanPackages, publicPayment, METHODS, DEFAULT_METHODS };
+module.exports = { passText, describe, shop, startCheckout, settle, checkPending, start, stop, mode, cleanPackages, publicPayment, METHODS, DEFAULT_METHODS };

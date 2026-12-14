@@ -1,6 +1,6 @@
 // Public pages for payments (PayMongo asks for them): Terms and Conditions, Privacy Policy, Refund and Cancellation Policy,
 // and Pricing (with what the business offers). Written in plain words; the business details and prices come from Site settings.
-// Owner's decisions (Dec 2026): unused credits or day passes can be refunded within 7 days of buying; credits never expire;
+// Owner's decisions (Dec 2026): unused credits or passes can be refunded within 7 days of buying; credits never expire;
 // when a quiz fails on the site's side the credit is given back; no recurring payments (one-time purchases only).
 const { getSettings } = require('./settings');
 const payments = require('./payments');
@@ -67,9 +67,15 @@ function offerHtml(b) {
 <li><b>What students get:</b> timed essay quizzes in bar exam style, drawn from question banks written by their quiz master (reviewer or teacher).
 Each answer is graded within minutes against the quiz master's guided answer, with a score, feedback on the Answer, Legal basis, Application and
 Conclusion (ALAC), and the key points they made or missed. The quiz master can review and change any grade.</li>
-<li><b>What students pay for:</b> <b>credits</b> and <b>day passes</b> used to take quizzes. Creating an account, joining a course and reading results are free.</li>
+<li><b>What students pay for:</b> <b>credits</b> and <b>passes</b> (a day or several days of unlimited quizzes) used to take quizzes. Creating an account, joining a course and reading results are free.</li>
 <li><b>What we do not sell:</b> no physical goods, no subscriptions and no recurring charges.</li>
 </ul>`;
+}
+
+/** "1 day (24 hours)", "3 days in a row (72 hours)", "2 passes of 7 days in a row each". */
+function passCell(n, days) {
+  const len = days === 1 ? '1 day (24 hours)' : `${days} days in a row (${days * 24} hours)`;
+  return n === 1 ? len : `${n} passes of ${len.replace(' (', ' each (')}`;
 }
 
 function pricing(s) {
@@ -80,14 +86,14 @@ function pricing(s) {
   return layout(s, 'Pricing', `<h2>What we offer</h2>${offerHtml(b)}
 <h2>Prices</h2>
 <p>All prices are in <b>Philippine pesos (PHP)</b> and are the full amount you pay. Each purchase is a <b>one-time payment</b>: nothing is charged again automatically.</p>
-${pk.length ? `<div class="tablewrap"><table class="list legal-prices"><thead><tr><th>What you buy</th><th>Credits</th><th>Day passes</th><th>Price (PHP)</th></tr></thead><tbody>
-${pk.map((p) => `<tr><td><b>${esc(p.name)}</b></td><td class="num">${p.credits || '—'}</td><td class="num">${p.dayPasses || '—'}</td><td class="num"><b>${peso(p.price)}</b></td></tr>`).join('')}
+${pk.length ? `<div class="tablewrap"><table class="list legal-prices"><thead><tr><th>What you buy</th><th>Credits</th><th>Passes</th><th>Price (PHP)</th></tr></thead><tbody>
+${pk.map((p) => `<tr><td><b>${esc(p.name)}</b></td><td class="num">${p.credits || '—'}</td><td>${p.dayPasses ? esc(passCell(p.dayPasses, p.passDays || 1)) : '—'}</td><td class="num"><b>${peso(p.price)}</b></td></tr>`).join('')}
 </tbody></table></div>` : '<p class="muted">Prices are being updated. Please check again soon.</p>'}
-<h2>How credits and day passes work</h2>
+<h2>How credits and passes work</h2>
 <ul>
 <li><b>Credit:</b> starting a quiz uses credits. A quiz costs 1 credit${rule ? `, plus 1 more for ${rule} (whichever comes to more)` : ''}. Each quiz shows its price before you start.</li>
-<li><b>Day pass:</b> 24 hours of quizzes of any size, starting when you begin your first quiz with it.</li>
-<li>Credits and unused day passes <b>do not expire</b>.</li>
+<li><b>Pass:</b> unlimited quizzes of any size for the days it covers, in a row: a day pass gives 24 hours, a 7-day pass gives 7 days (168 hours). It starts when you press <b>Start my pass now</b> on your dashboard, or by itself when you start a quiz with no credits left. Once started, the days keep running and it cannot be paused.</li>
+<li>Credits and unused passes <b>do not expire</b>.</li>
 <li>Payment methods: ${(s.payMethods || []).map((m) => esc(payments.METHODS[m] || m)).join(', ') || 'shown at checkout'}, processed securely by PayMongo.</li>
 </ul>
 <p>See also our <a href="/refunds">Refund and Cancellation Policy</a> and <a href="/terms">Terms and Conditions</a>.</p>`, '/pricing');
@@ -111,9 +117,9 @@ and you can ask them to check one from your result page.</li>
 <h2>4. Payments</h2>
 <ul><li>Prices are in Philippine pesos (PHP) and listed on our <a href="/pricing">Pricing</a> page. Payments are processed by PayMongo; we do not see or keep your card or e-wallet details.</li>
 <li>Each purchase is a <b>one-time payment</b>. <b>There are no subscriptions and no recurring or automatic charges.</b></li>
-<li>Credits and day passes are added to your account once the payment is confirmed, usually within a minute. They are for your own use, cannot be
+<li>Credits and passes are added to your account once the payment is confirmed, usually within a minute. They are for your own use, cannot be
 transferred to another account and cannot be exchanged for cash, except as our <a href="/refunds">Refund and Cancellation Policy</a> says.</li>
-<li>Credits and unused day passes do not expire.</li></ul>
+<li>Credits and unused passes do not expire.</li></ul>
 <h2>5. Content</h2>
 <ul><li>Questions, guided answers and rubrics belong to the quiz master who wrote them. Do not copy, share or sell them.</li>
 <li>Your answers stay yours. You let us store them, grade them and show them to your quiz master.</li></ul>
@@ -170,12 +176,12 @@ if a breach affects you, we will tell you and the National Privacy Commission as
 function refunds(s) {
   const b = biz(s);
   return layout(s, 'Refund and Cancellation Policy', `
-<p>This policy applies to credits and day passes bought on <b>${esc(b.site)}</b>. All amounts are in Philippine pesos (PHP).</p>
+<p>This policy applies to credits and passes bought on <b>${esc(b.site)}</b>. All amounts are in Philippine pesos (PHP).</p>
 <h2>1. Refunds of unused purchases</h2>
-<ul><li>You can ask for a <b>full refund</b> of credits or day passes you have <b>not used</b>, within <b>${REFUND_DAYS} days</b> of buying them.</li>
+<ul><li>You can ask for a <b>full refund</b> of credits or passes you have <b>not used</b>, within <b>${REFUND_DAYS} days</b> of buying them.</li>
 <li>If you used part of a purchase, we refund the unused part (for example 3 unused credits out of 5), within the same ${REFUND_DAYS} days.</li>
-<li>Credits or day passes already used to take a quiz cannot be refunded, and neither can a day pass that has already started.</li>
-<li>After ${REFUND_DAYS} days, purchases cannot be refunded in money, but your credits and unused day passes do not expire.</li></ul>
+<li>Credits or passes already used to take a quiz cannot be refunded, and neither can a pass that has already started.</li>
+<li>After ${REFUND_DAYS} days, purchases cannot be refunded in money, but your credits and unused passes do not expire.</li></ul>
 <h2>2. Problems on our side</h2>
 <ul><li><b>Charged but no credits:</b> if you paid and the credits did not appear within an hour, ${askUs(b)} with the PayMongo reference number. We add them or refund you in full.</li>
 <li><b>Charged twice:</b> the extra payment is refunded in full.</li>
@@ -185,7 +191,7 @@ goes back to your account automatically, so you can take the quiz again.</li></u
 <ol><li>${askUs(b).charAt(0).toUpperCase() + askUs(b).slice(1)} within ${REFUND_DAYS} days of buying.</li>
 <li>Give your account email, what you bought, the date, and the PayMongo reference number (from your payment receipt).</li>
 <li>We reply within 3 business days. Approved refunds go back to the same payment method through PayMongo; your bank or e-wallet usually shows it
-within 5 to 10 business days, depending on the method. The refunded credits or day passes are removed from your account.</li></ol>
+within 5 to 10 business days, depending on the method. The refunded credits or passes are removed from your account.</li></ol>
 <h2>4. Cancellations</h2>
 <ul><li>There are <b>no subscriptions or recurring payments</b>, so there is nothing to cancel: you are only charged when you choose to buy.</li>
 <li>A checkout you did not finish is not charged and simply expires.</li>

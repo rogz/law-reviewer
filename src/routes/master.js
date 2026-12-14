@@ -716,7 +716,7 @@ router.post('/ai/retry-failed', async (req, res) => {
 
 router.get('/users', adminOnly, async (req, res) => {
   const rows = await db.many(`SELECT u.id, u.name, u.nickname, u.avatar_at, u.email, u.role, u.student_no, u.school, u.disabled, u.created_at,
-      u.credits, u.day_passes AS "dayPasses", CASE WHEN u.pass_until > now() THEN u.pass_until END AS "passUntil",
+      u.credits, u.day_passes AS "dayPasses", u.long_passes AS "longPasses", CASE WHEN u.pass_until > now() THEN u.pass_until END AS "passUntil",
       (SELECT count(*)::int FROM attempts a WHERE a.user_id = u.id) AS attempts FROM users u ORDER BY u.role, u.name`);
   const s = await getSettings();
   res.json({ ok: true, users: rows.map(({ avatar_at, ...u }) => ({ ...u, avatarUrl: auth.avatarUrl({ id: u.id, avatar_at }), owner: u.email === mainAdminEmail() })),
@@ -765,19 +765,19 @@ router.post('/users/:id', adminOnly, async (req, res) => {
 
 // Credits and day passes of one account: what they have, and the history
 router.get('/users/:id/credits', adminOnly, async (req, res) => {
-  const u = await need('SELECT id, name, credits, day_passes, pass_until FROM users WHERE id = $1', req.params.id, 'Account');
-  const log = await db.many(`SELECT l.credits, l.day_passes AS "dayPasses", l.note, l.at, b.name AS "byName"
+  const u = await need('SELECT id, name, credits, day_passes, long_passes, pass_until FROM users WHERE id = $1', req.params.id, 'Account');
+  const log = await db.many(`SELECT l.credits, l.day_passes AS "dayPasses", l.pass_days AS "passDays", l.note, l.at, b.name AS "byName"
     FROM credit_log l LEFT JOIN users b ON b.id = l.by_user WHERE l.user_id = $1 ORDER BY l.at DESC LIMIT 100`, [u.id]);
-  res.json({ ok: true, name: u.name, credits: u.credits, dayPasses: u.day_passes,
+  res.json({ ok: true, name: u.name, credits: u.credits, dayPasses: u.day_passes, longPasses: (u.long_passes || []).map(Number).sort((a, b) => a - b),
     passUntil: u.pass_until && new Date(u.pass_until) > new Date() ? u.pass_until : null, log });
 });
 
 router.post('/users/:id/credits', adminOnly, async (req, res) => {
   const u = await need('SELECT id FROM users WHERE id = $1', req.params.id, 'Account');
   const b = req.body || {};
-  const c = int(b.credits, 0, -1000, 1000), d = int(b.dayPasses, 0, -1000, 1000);
-  if (!c && !d) throw fail(400, 'NOTHING', 'Enter how many credits or day passes to add.');
-  await credits.adjust(u.id, req.user.id, c, d, str(b.note, 200));
+  const c = int(b.credits, 0, -1000, 1000), d = int(b.dayPasses, 0, -1000, 1000), days = int(b.passDays, 1, 1, credits.MAX_PASS_DAYS);
+  if (!c && !d) throw fail(400, 'NOTHING', 'Enter how many credits or passes to add.');
+  await credits.adjust(u.id, req.user.id, c, d, str(b.note, 200), days);
   res.json({ ok: true });
 });
 

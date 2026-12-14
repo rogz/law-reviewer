@@ -198,6 +198,13 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   student and quiz master pages and in Buy credits. Privacy follows the Data Privacy Act of 2012 and names the AI services and
   PayMongo. The texts are a plain-language draft, not legal advice; the owner should have them checked. Refunds themselves are made
   in the PayMongo dashboard, then the credits are removed in Accounts.
+- **Multi-day passes** (owner asked, Dec 2026: "does 3-day or 7-day pass mean 3 or 7 days straight?" → add them): a pass lasts its
+  number of days **in a row** (24 hours a day), e.g. a 7-day pass = 168 hours of unlimited quizzes. Packages have **Days each**
+  (`passDays`, 1–31; 1 = day pass). Unused 1-day passes stay in `users.day_passes`; longer ones are a list of lengths in
+  `users.long_passes` (`credit_log.pass_days` says which kind). A pass starts when the student presses **Start my pass now**
+  (`POST /student/start-pass`, only when no pass is on) or by itself when they start a quiz with no credits left (day pass first,
+  else the shortest). Once started it cannot be paused. Accounts → Credits & passes has "Days each" to add one by hand; Pricing
+  shows "3 days in a row (72 hours)".
 - **Contact us form, no email on the site** (owner, Dec 2026: "I don't want my email to be exposed online"): public `/contact` page
   (name, email to reply to, subject, message; filled in for signed-in users) instead of a mailto link; the policy pages say "send us a
   message through our Contact us page". `POST /api/contact` (`src/routes/contact.js`): at most 5 per hour from one address, a hidden

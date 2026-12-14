@@ -881,7 +881,7 @@
     const wallet = (u) => {
       if (u.role !== 'student') return '<span class="muted small">Free (staff)</span>';
       const bits = [u.credits + ' credit' + (u.credits === 1 ? '' : 's')];
-      if (u.dayPasses) bits.push(u.dayPasses + ' day pass' + (u.dayPasses === 1 ? '' : 'es'));
+      if (App.passCount(u)) bits.push(esc(App.passesText(u.dayPasses, u.longPasses)));
       if (u.passUntil) bits.push('<span class="tag ok">pass on</span>');
       return bits.join(' · ');
     };
@@ -927,21 +927,22 @@
     const change = (n, one, many) => n ? (n > 0 ? '+' : '') + n + ' ' + (Math.abs(n) === 1 ? one : many) : '';
     dialog('Credits & passes: ' + r.name, `
       <div class="statgrid" style="margin-bottom:14px"><div class="stat"><b>${r.credits}</b><span>Credits</span></div>
-        <div class="stat"><b>${r.dayPasses}</b><span>Day passes not used</span></div>
+        <div class="stat"><b>${App.passCount(r)}</b><span>${App.passCount(r) ? 'Passes not used: ' + esc(App.passesText(r.dayPasses, r.longPasses)) : 'Passes not used'}</span></div>
         ${r.passUntil ? `<div class="stat"><b>On</b><span>Pass until ${esc(fmtDate(r.passUntil))}</span></div>` : ''}</div>
       <div class="row" style="gap:12px;align-items:flex-end">
         <div class="field" style="margin:0"><label for="cAdd">Add credits</label><input type="number" id="cAdd" value="0" step="1" style="width:110px"></div>
-        <div class="field" style="margin:0"><label for="pAdd">Add day passes</label><input type="number" id="pAdd" value="0" step="1" style="width:110px"></div>
+        <div class="field" style="margin:0"><label for="pAdd">Add passes</label><input type="number" id="pAdd" value="0" step="1" style="width:110px"></div>
+        <div class="field" style="margin:0"><label for="pDays">Days each</label><input type="number" id="pDays" value="1" min="1" max="31" step="1" style="width:90px"></div>
       </div>
       <div class="field" style="margin-top:10px"><label for="cNote">Note (optional)</label><input type="text" id="cNote" maxlength="200" placeholder="e.g. GCash ref 1234, ₱100"></div>
-      <div class="hint">1 credit = 1 quiz try. A day pass gives 24 hours of quizzes, starting when the student starts a quiz with no credits left. Use a minus number to take some away.</div>
+      <div class="hint">1 credit = 1 quiz try. A pass gives unlimited quizzes for its days in a row: Days each 1 = a day pass (24 hours), 7 = a 7-day pass. It starts when the student presses Start my pass now, or starts a quiz with no credits left. Use a minus number to take some away.</div>
       <h3 class="settings-h" style="margin-top:16px">History</h3>
       ${r.log.length ? `<div class="tablewrap" style="max-height:220px;overflow:auto"><table class="list"><tbody>${r.log.map((l) => `<tr><td class="nowrap small">${esc(fmtDate(l.at))}</td>
-        <td class="nowrap"><b>${[change(l.credits, 'credit', 'credits'), change(l.dayPasses, 'day pass', 'day passes')].filter(Boolean).join(', ')}</b></td>
+        <td class="nowrap"><b>${[change(l.credits, 'credit', 'credits'), (l.dayPasses ? (l.dayPasses > 0 ? '+' : '−') + App.passText(Math.abs(l.dayPasses), l.passDays).replace(/^a /, '1 ') : '')].filter(Boolean).join(', ')}</b></td>
         <td class="small">${esc(l.note)}${l.byName ? ' <span class="muted">(' + esc(l.byName) + ')</span>' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="small muted">Nothing yet.</div>'}`, {
       wide: true,
       buttons: [{ label: 'Close' }, { label: 'Save', primary: true, onClick: async (ov) => {
-        await api('/master/users/' + id + '/credits', { credits: $('#cAdd', ov).value, dayPasses: $('#pAdd', ov).value, note: $('#cNote', ov).value });
+        await api('/master/users/' + id + '/credits', { credits: $('#cAdd', ov).value, dayPasses: $('#pAdd', ov).value, passDays: $('#pDays', ov).value, note: $('#cNote', ov).value });
         toast('Saved'); showUsers();
       } }],
     });
@@ -956,16 +957,16 @@
       live: '<div class="note ok"><b>Live</b>: students pay real money, and it goes to your PayMongo account.</div>',
       unknown: '<div class="note bad">The key on the server does not look like a PayMongo secret key (it should start with sk_test_ or sk_live_).</div>',
     }[pay.mode];
-    const pkgRow = (p) => `<tr class="pkg"><td><input type="text" class="pk-name" value="${esc(p.name)}" placeholder="e.g. 5 credits"></td>
-      <td><input type="number" class="pk-cr" min="0" value="${esc(p.credits)}" style="width:80px"></td><td><input type="number" class="pk-dp" min="0" value="${esc(p.dayPasses)}" style="width:80px"></td>
+    const pkgRow = (p) => `<tr class="pkg"><td><input type="text" class="pk-name" style="min-width:150px" value="${esc(p.name)}" placeholder="e.g. 5 credits"></td>
+      <td><input type="number" class="pk-cr" min="0" value="${esc(p.credits)}" style="width:80px"></td><td><input type="number" class="pk-dp" min="0" value="${esc(p.dayPasses)}" style="width:70px"></td><td><input type="number" class="pk-days" min="1" max="31" value="${esc(p.passDays || 1)}" style="width:70px" aria-label="Days each pass lasts"></td>
       <td><input type="number" class="pk-price" min="20" step="1" value="${esc(p.price)}" style="width:100px"></td><td><button type="button" class="btn small pk-del" aria-label="Remove">×</button></td></tr>`;
     const status = (p) => ({ paid: '<span class="tag ok">Paid</span>', pending: '<span class="tag warn">Waiting</span>', expired: '<span class="tag grey">Not paid</span>' }[p.status] || esc(p.status));
     main().innerHTML = `<div class="panel"><div class="hd"><h2>Site settings</h2></div><div class="bd" style="max-width:560px">
       <div class="field"><label for="sName">Site name</label><input type="text" id="sName" value="${esc(s.siteName)}"></div>
       <label class="check"><input type="checkbox" id="sSignup"${s.studentSignup ? ' checked' : ''}> Students can create their own accounts</label>
-      <h3 class="settings-h" style="margin-top:18px">Credits and day passes</h3>
-      <label class="check"><input type="checkbox" id="sCredits"${s.requireCredits ? ' checked' : ''}> Students need a credit or a day pass to take a quiz</label>
-      <div class="hint" style="margin-bottom:10px">A day pass = 24 hours of quizzes of any size. You add credits and passes in Accounts after the student pays you, or students buy them online. Quiz masters and admins never need them.</div>
+      <h3 class="settings-h" style="margin-top:18px">Credits and passes</h3>
+      <label class="check"><input type="checkbox" id="sCredits"${s.requireCredits ? ' checked' : ''}> Students need a credit or a pass to take a quiz</label>
+      <div class="hint" style="margin-bottom:10px">A pass = unlimited quizzes of any size for its days in a row: a day pass (24 hours), or longer, like a 3-day or 7-day pass. You add credits and passes in Accounts after the student pays you, or students buy them online. Quiz masters and admins never need them.</div>
       <div class="row" style="gap:12px;align-items:flex-end;margin-bottom:4px">
         <div class="field" style="margin:0"><label for="sCrQ">1 credit for every … questions</label><input type="number" id="sCrQ" min="0" max="500" value="${esc(s.creditQuestions)}" style="width:110px"></div>
         <div class="field" style="margin:0"><label for="sCrM">or every … minutes</label><input type="number" id="sCrM" min="0" max="1440" value="${esc(s.creditMinutes)}" style="width:110px"></div>
@@ -982,12 +983,12 @@
       <div class="field"><label for="sBizAddress">Business address</label><textarea id="sBizAddress" rows="2" maxlength="400">${esc(s.bizAddress || '')}</textarea></div>
       <h3 class="settings-h" style="margin-top:18px">Buying credits online (PayMongo)</h3>
       ${modeNote}
-      <label class="check"><input type="checkbox" id="sPay"${s.payOnline ? ' checked' : ''}> Let students buy credits and day passes online</label>
+      <label class="check"><input type="checkbox" id="sPay"${s.payOnline ? ' checked' : ''}> Let students buy credits and passes online</label>
       <div class="hint">Students get a <b>Buy credits</b> button. They pay on PayMongo's page, and the credits are added by themselves within a minute. You can still add credits by hand in Accounts.</div>
       <label style="margin-top:12px">What students can buy</label>
-      <table class="list" id="pkTable"><thead><tr><th>Name shown</th><th>Credits</th><th>Day passes</th><th>Price (₱)</th><th></th></tr></thead><tbody>${(s.packages || []).map(pkgRow).join('')}</tbody></table>
+      <table class="list" id="pkTable"><thead><tr><th>Name shown</th><th>Credits</th><th>Passes</th><th>Days each</th><th>Price (₱)</th><th></th></tr></thead><tbody>${(s.packages || []).map(pkgRow).join('')}</tbody></table>
       <button type="button" class="btn small" id="pkAdd" style="margin-top:6px">+ Add a choice</button>
-      <div class="hint">The price is what the student pays. PayMongo takes its fee from it (about 1.3–3% plus VAT, depending on how they pay). The smallest price PayMongo allows is ₱20.</div>
+      <div class="hint">The price is what the student pays. PayMongo takes its fee from it (about 1.3–3% plus VAT, depending on how they pay). The smallest price PayMongo allows is ₱20. <b>Passes</b> and <b>Days each</b>: 1 pass of 1 day = a day pass (24 hours); 1 pass of 7 days = a 7-day pass (7 days in a row of unlimited quizzes).</div>
       <label style="margin-top:12px">Ways to pay</label>
       <div class="pay-methods">${Object.entries(pay.methods).map(([k, label]) => `<label class="check"><input type="checkbox" data-pm="${k}"${(s.payMethods || []).includes(k) ? ' checked' : ''}> ${esc(label)}</label>`).join('')}</div>
       <div class="hint">Only tick the ones your PayMongo account has turned on (PayMongo dashboard → Settings → Payment methods).</div>
@@ -1005,21 +1006,21 @@
       <button class="btn primary" id="sSave" style="margin-top:10px">Save</button></div></div>
       <div class="panel"><div class="hd"><h2>Online payments</h2><span class="small muted">${pay.paidCount ? `${pay.paidCount} paid · ${peso(pay.totalPaid)}${pay.mode === 'test' ? ' (test)' : ''}` : ''}</span></div>
       ${pay.payments.length ? `<div class="tablewrap"><table class="list"><thead><tr><th>When</th><th>Student</th><th>Bought</th><th>Amount</th><th>Status</th><th>Reference</th><th></th></tr></thead><tbody>
-      ${pay.payments.map((p) => `<tr><td class="small nowrap">${esc(fmtDate(p.createdAt))}</td><td>${esc(p.name)}<div class="small muted">${esc(p.email)}</div></td><td>${esc(p.credits ? p.credits + ' credit' + (p.credits === 1 ? '' : 's') : '')}${p.credits && p.dayPasses ? ' + ' : ''}${esc(p.dayPasses ? p.dayPasses + ' day pass' + (p.dayPasses === 1 ? '' : 'es') : '')}</td>
+      ${pay.payments.map((p) => `<tr><td class="small nowrap">${esc(fmtDate(p.createdAt))}</td><td>${esc(p.name)}<div class="small muted">${esc(p.email)}</div></td><td>${esc(p.credits ? p.credits + ' credit' + (p.credits === 1 ? '' : 's') : '')}${p.credits && p.dayPasses ? ' + ' : ''}${esc(App.passText(p.dayPasses, p.passDays))}</td>
         <td class="num">${peso(p.amount)}${p.live ? '' : ' <span class="tag grey">test</span>'}</td><td>${status(p)}${p.method ? `<div class="small muted">${esc(p.method)}</div>` : ''}</td><td class="small">${esc(p.reference)}</td>
         <td>${p.status === 'pending' ? `<button class="btn small" data-pcheck="${p.id}">Check now</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
         : '<div class="bd empty">No online payments yet.</div>'}</div>`;
     const wirePk = () => { $$('.pk-del').forEach((b) => { b.onclick = () => b.closest('tr').remove(); }); };
     wirePk();
-    $('#pkAdd').onclick = () => { $('#pkTable tbody').insertAdjacentHTML('beforeend', pkgRow({ name: '', credits: 1, dayPasses: 0, price: 50 })); wirePk(); };
+    $('#pkAdd').onclick = () => { $('#pkTable tbody').insertAdjacentHTML('beforeend', pkgRow({ name: '', credits: 1, dayPasses: 0, passDays: 1, price: 50 })); wirePk(); };
     $$('[data-pcheck]').forEach((b) => { b.onclick = async () => {
       try { const r = await api('/master/payments/' + b.dataset.pcheck + '/check', {}); toast(r.payment.status === 'paid' ? 'Paid: credits added' : r.payment.status === 'expired' ? 'Not paid (expired)' : 'Still waiting for payment'); showSettings(); } catch (e) { toast(e.message, true); }
     }; });
     $('#sSave').onclick = async () => {
-      const packages = $$('#pkTable tr.pkg').map((tr, i) => ({ id: 'p' + (i + 1), name: $('.pk-name', tr).value, credits: $('.pk-cr', tr).value, dayPasses: $('.pk-dp', tr).value, price: $('.pk-price', tr).value }))
+      const packages = $$('#pkTable tr.pkg').map((tr, i) => ({ id: 'p' + (i + 1), name: $('.pk-name', tr).value, credits: $('.pk-cr', tr).value, dayPasses: $('.pk-dp', tr).value, passDays: $('.pk-days', tr).value, price: $('.pk-price', tr).value }))
         .filter((p) => p.name.trim());
       const bad = packages.find((p) => Number(p.price) < 20 || (!Number(p.credits) && !Number(p.dayPasses)));
-      if (bad) { toast(`"${bad.name}": give it credits or day passes, and a price of at least ₱20.`, true); return; }
+      if (bad) { toast(`"${bad.name}": give it credits or passes, and a price of at least ₱20.`, true); return; }
       try {
         await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked, requireCredits: $('#sCredits').checked, buyInfo: $('#sBuy').value, sebStrict: $('#sSebStrict').checked,
           creditQuestions: $('#sCrQ').value, creditMinutes: $('#sCrM').value, storageLimitMb: $('#sStLim').value, bizName: $('#sBizName').value, bizPhone: $('#sBizPhone').value, bizAddress: $('#sBizAddress').value, payOnline: $('#sPay').checked, packages, payMethods: $$('[data-pm]:checked').map((x) => x.dataset.pm) });

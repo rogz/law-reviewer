@@ -76,6 +76,16 @@ router.get('/shop', async (req, res) => {
   res.json({ ok: true, enabled: sh.enabled, testMode: sh.testMode, packages: sh.enabled ? sh.packages : [], payments: mine.map(payments.publicPayment) });
 });
 
+// Start one of my passes now (a multi-day pass can start before the credits run out)
+router.post('/start-pass', async (req, res) => {
+  const w = await credits.wallet(req.user);
+  if (!w.required) throw fail(400, 'FREE', 'Quizzes are free for you, so there is no need to start a pass.');
+  const days = Math.floor(Number((req.body || {}).days) || 0);
+  if (days < 1 || days > credits.MAX_PASS_DAYS) throw fail(400, 'NO_PASS', 'Choose which pass to start.');
+  const until = await credits.startNow(req.user, days);
+  res.json({ ok: true, passUntil: until, wallet: await credits.wallet(req.user) });
+});
+
 router.post('/buy', async (req, res) => {
   const r = await payments.startCheckout(req.user, String((req.body && req.body.packageId) || ''), seb.baseUrl(req));
   res.json({ ok: true, ...r });

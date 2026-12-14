@@ -388,6 +388,48 @@ function client(base) {
       ok((await (await fetch(BASE + '/')).text()).includes('href="/privacy"'), 'home page links to the policy pages');
     }
 
+    // ── Multi-day passes ──
+    {
+      const acc = await admin('/master/users', { name: 'Eli Passes', email: 'eli@test.local', role: 'student' });
+      const eli = client(BASE);
+      await eli('/auth/login', { email: 'eli@test.local', password: acc.tempPassword });
+      await eli('/auth/password', { current: acc.tempPassword, password: 'student-pass' });
+      const eliId = acc.id || (await admin('/master/users')).users.find((u) => u.email === 'eli@test.local').id;
+      await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '' });
+      ok((await admin('/master/users/' + eliId + '/credits', { credits: 2, dayPasses: 1, passDays: 7, note: 'GCash' })).ok, 'admin adds 2 credits and a 7-day pass');
+      await admin('/master/users/' + eliId + '/credits', { dayPasses: 2, passDays: 3 });
+      let ew = (await eli('/student/home')).wallet;
+      ok(ew.dayPasses === 0 && ew.longPasses.join() === '3,3,7' && ew.canStart && ew.nextPassDays === 3, 'wallet lists the multi-day passes (3, 3 and 7 days)');
+      ok(!(await admin('/master/users/' + eliId + '/credits', { dayPasses: -1, passDays: 5 })).ok, 'cannot take away a 5-day pass the student does not have');
+      await admin('/master/users/' + eliId + '/credits', { dayPasses: -1, passDays: 3 });
+      ok((await eli('/student/home')).wallet.longPasses.join() === '3,7', 'admin takes one 3-day pass away');
+      ok((await admin('/master/users/' + eliId + '/credits')).log.some((l) => l.dayPasses === 1 && l.passDays === 7), 'the history shows the 7-day pass');
+      ok((await eli('/student/start-pass', { days: 5 })).code === 'NO_PASS', 'cannot start a pass the student does not have');
+      const sp = await eli('/student/start-pass', { days: 7 });
+      const hrs = (new Date(sp.passUntil) - Date.now()) / 3600e3;
+      ok(sp.ok && hrs > 167.9 && hrs <= 168 && sp.wallet.longPasses.join() === '3' && sp.wallet.credits === 2, 'Start my pass now: the 7-day pass runs 7 days in a row; credits are kept');
+      ok((await eli('/student/start-pass', { days: 3 })).code === 'PASS_ON', 'a second pass cannot start while one is on');
+      // with no credits and no pass on, starting a quiz starts the shortest pass
+      await db.query(`UPDATE users SET pass_until = now() - interval '1 minute', credits = 0 WHERE id = $1`, [eliId]);
+      const { charge } = require('../src/credits');
+      await db.tx(async (t) => { await charge(t, { id: eliId, role: 'student' }, null, 'Test quiz', 1); });
+      ew = (await eli('/student/home')).wallet;
+      const h3 = (new Date(ew.passUntil) - Date.now()) / 3600e3;
+      ok(ew.longPasses.length === 0 && h3 > 71.9 && h3 <= 72, 'no credits: starting a quiz starts the 3-day pass (72 hours)');
+      ok(!(await eli('/student/home')).wallet.canStart === false, 'a running pass lets the student start quizzes');
+      ok((await stu('/student/start-pass', { days: 1 })).code !== undefined, 'a student with no pass cannot start one');
+      // buying a multi-day pass online, and the Pricing page
+      await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '',
+        packages: [{ name: '1 day pass', credits: 0, dayPasses: 1, price: 100 }, { name: '7-day pass', credits: 0, dayPasses: 1, passDays: 7, price: 500 }] });
+      const pk = (await admin('/master/settings')).settings.packages;
+      ok(pk[1].passDays === 7 && pk[0].passDays === 1, 'Site settings keep how many days each pass lasts');
+      const pricing = await (await fetch(BASE + '/pricing')).text();
+      ok(pricing.includes('a 7-day pass') && pricing.includes('1 day pass') && pricing.includes('7 days (168 hours)'), 'Pricing: the 7-day pass and how passes work');
+      const payments = require('../src/payments');
+      ok(payments.describe({ credits: 0, dayPasses: 2, passDays: 3 }) === '2 × 3-day passes', 'a package of 2 three-day passes is described in words');
+      await db.query(`DELETE FROM settings WHERE key = 'packages'`); require('../src/settings').clearCache();
+    }
+
     // ── Storage monitor ──
     const su = await admin('/master/storage');
     ok(su.ok && su.database.used > 0 && su.database.limit === 512 * 1024 * 1024 && su.database.parts.some((p) => p.label === "Students' answers and grades"),

@@ -143,6 +143,9 @@ CREATE INDEX IF NOT EXISTS events_attempt ON events (attempt_id);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS credits integer NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS day_passes integer NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS pass_until timestamptz;
+-- Multi-day passes (owner, Dec 2026): unused passes longer than 1 day, as a list of their lengths in days, e.g. [3, 7].
+-- 1-day passes stay in day_passes. A pass runs that many days in a row (24 hours a day) from when it starts.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS long_passes jsonb NOT NULL DEFAULT '[]';
 -- how a try was paid: free | credit | pass
 ALTER TABLE attempts ADD COLUMN IF NOT EXISTS paid_with text;
 
@@ -155,6 +158,8 @@ CREATE TABLE IF NOT EXISTS credit_log (
   note       text NOT NULL DEFAULT '',
   at         timestamptz NOT NULL DEFAULT now()
 );
+-- length (days) of the passes counted in day_passes
+ALTER TABLE credit_log ADD COLUMN IF NOT EXISTS pass_days integer NOT NULL DEFAULT 1;
 CREATE INDEX IF NOT EXISTS credit_log_user ON credit_log (user_id, at);
 
 -- Credits bought online (src/payments.js). package = what was bought, as offered then; amount in centavos.

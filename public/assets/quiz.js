@@ -48,7 +48,7 @@
     else if (q.status === 'closed') blocked = 'This quiz is closed.';
     else if (q.maxAttempts && q.used >= q.maxAttempts) blocked = 'You have used all your tries for this quiz.';
     else if (!q.questionCount) blocked = 'This quiz has no questions ready yet. Tell your quiz master.';
-    else if ((noCredit = w.required && !w.canStart)) blocked = (w.credits > 0 ? 'This quiz needs ' + q.cost + ' credits and you have ' + w.credits + ', so you can\'t start it yet. ' : 'You have no credits or day pass left, so you can\'t start this quiz yet. ') + (r.canBuy ? 'Buy credits first, then come back.' : (w.buyInfo || 'Ask your quiz master how to get more.'));
+    else if ((noCredit = w.required && !w.canStart)) blocked = (w.credits > 0 ? 'This quiz needs ' + q.cost + ' credits and you have ' + w.credits + ', so you can\'t start it yet. ' : 'You have no credits or pass left, so you can\'t start this quiz yet. ') + (r.canBuy ? 'Buy credits first, then come back.' : (w.buyInfo || 'Ask your quiz master how to get more.'));
     else if (sb.required && !sb.ok) blocked = sb.inSeb
       ? 'Safe Exam Browser was found, but not with this quiz\'s settings. Quit it, then click "Open in Safe Exam Browser" on this page.'
       : 'This quiz must be taken in Safe Exam Browser: follow the steps above.';
@@ -61,10 +61,10 @@
     $('#ruleCost').hidden = !w.required;
     const showCost = (cost) => {
       if (!w.required) return;
-      $('#ruleCost').innerHTML = w.passUntil ? '<b>Your day pass is on</b> until ' + esc(App.fmtDate(w.passUntil)) + ', so this quiz uses no credit.'
+      $('#ruleCost').innerHTML = w.passUntil ? '<b>Your pass is on</b> until ' + esc(App.fmtDate(w.passUntil)) + ', so this quiz uses no credit.'
         : w.credits >= cost ? '<b>Starting this quiz uses ' + cost + ' credit' + (cost === 1 ? '' : 's') + '.</b> You have ' + w.credits + '. Coming back to it later does not use more.'
-        : w.dayPasses > 0 ? '<b>Starting this quiz starts a day pass:</b> 24 hours of quizzes from now.'
-        : '<b>You need ' + cost + ' credit' + (cost === 1 ? '' : 's') + ' or a day pass</b> to start this quiz.';
+        : w.nextPassDays ? '<b>Starting this quiz starts ' + App.passText(1, w.nextPassDays) + ':</b> unlimited quizzes for ' + (w.nextPassDays === 1 ? '24 hours' : w.nextPassDays + ' days') + ' from now.'
+        : '<b>You need ' + cost + ' credit' + (cost === 1 ? '' : 's') + ' or a pass</b> to start this quiz.';
     };
     showCost(q.cost);
     // Retakes: new questions (default) or the same questions as the last try
@@ -79,8 +79,8 @@
     }
     $('#rWallet').hidden = !w.required;
     if (w.required) {
-      const passes = w.dayPasses ? ' + ' + w.dayPasses + ' day pass' + (w.dayPasses === 1 ? '' : 'es') : '';
-      $('#rCredits').textContent = w.passUntil ? 'Day pass on' : w.credits;
+      const passes = App.passCount(w) ? ' + ' + App.passesText(w.dayPasses, w.longPasses) : '';
+      $('#rCredits').textContent = w.passUntil ? 'Pass on' : w.credits;
       $('#rCreditsLbl').textContent = w.passUntil ? 'Until ' + App.fmtDate(w.passUntil) : 'Credit' + (w.credits === 1 ? '' : 's') + ' left' + passes;
       $('#rWallet').classList.toggle('bad', !w.canStart);
     }
