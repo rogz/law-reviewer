@@ -653,6 +653,13 @@ function client(base) {
 
     const exp = await fetch(BASE + '/api/master/quizzes/' + quiz.id + '/results.csv');
     ok(exp.status === 401 || exp.status === 403, 'results CSV needs sign-in');
+    const allR = await admin('/master/results/attempts');
+    const quizNames = new Set(allR.attempts.map((x) => x.quizTitle));
+    ok(allR.ok && quizNames.size >= 2 && allR.attempts.every((x) => x.quizTitle && x.courseName)
+      && allR.attempts.every((x, i, arr) => !i || new Date(arr[i - 1].startedAt) >= new Date(x.startedAt)), 'Results "All quizzes": tries of every quiz, newest first, with quiz and course');
+    const allCsv = await admin('/master/results.csv');
+    ok(allCsv.text.split(/\r?\n/)[0].replace(/^\uFEFF/, '').startsWith('Course,Quiz,Name') && allCsv.text.split(/\r?\n/).filter((l) => l.trim()).length === allR.attempts.length + 1, 'All results CSV: one row per try, with course and quiz');
+    ok(!(await other('/master/results/attempts')).attempts, 'students cannot see all results');
     ok(aiCalls > 0, 'fake AI was used ' + aiCalls + ' times');
 
     // ── A provider retires its model: the site finds a current free one by itself ──

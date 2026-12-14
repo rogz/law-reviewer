@@ -726,23 +726,36 @@
   async function showResults() {
     const qz = (await api('/master/quizzes')).quizzes;
     if (!qz.length) { main().innerHTML = '<div class="panel"><div class="bd empty">No quizzes yet.</div></div>'; return; }
-    if (!qz.some((q) => q.id === state.quizId)) state.quizId = qz[0].id;
-    const r = await api('/master/quizzes/' + state.quizId + '/attempts');
+    if (state.quizId !== 'all' && !qz.some((q) => q.id === state.quizId)) state.quizId = qz[0].id;
+    const all = state.quizId === 'all';
+    const r = all ? await api('/master/results/attempts') : await api('/master/quizzes/' + state.quizId + '/attempts');
     const done = r.attempts.filter((a) => a.status === 'SUBMITTED' && !a.pending);
     const avg = done.length ? done.reduce((s, a) => s + a.scorePct, 0) / done.length : null;
     const voided = r.attempts.filter((a) => a.status === 'VOIDED');
-    main().innerHTML = `<div class="panel"><div class="hd"><div class="row"><h2>Results</h2><select id="rQuiz" style="width:auto">${qz.map((q) => `<option value="${q.id}"${q.id === state.quizId ? ' selected' : ''}>${esc(q.title)} — ${esc(q.courseName)}</option>`).join('')}</select></div>
-      <div class="row">${voided.length ? `<button class="btn" id="rReopenAll">Let all voided continue (${voided.length})</button>` : ''}<a class="btn" href="/api/master/quizzes/${state.quizId}/results.csv">Download CSV</a></div></div>
-      <div class="bd"><div class="statgrid"><div class="stat"><b>${r.attempts.length}</b><span>Attempts</span></div><div class="stat"><b>${pct(avg === null ? null : Math.round(avg * 10) / 10)}</b><span>Average</span></div>
-        <div class="stat"><b>${r.attempts.filter((a) => a.status === 'IN_PROGRESS').length}</b><span>Taking it now</span></div><div class="stat"><b>${r.attempts.reduce((s, a) => s + a.review + a.failed, 0)}</b><span>Answers to review</span></div></div></div>
-      ${r.attempts.length ? `<div class="tablewrap"><table class="list"><thead><tr><th>Student</th><th>Status</th><th>Score</th><th>Left page</th><th>Started</th><th></th></tr></thead><tbody>
-      ${r.attempts.map((a) => `<tr><td><b>${esc(a.name)}</b><div class="small muted">${esc(a.email)}</div></td>
+    const row = (a) => `<tr data-find="${esc((a.name + ' ' + a.email + ' ' + (a.quizTitle || '') + ' ' + (a.courseName || '')).toLowerCase())}"><td><b>${esc(a.name)}</b><div class="small muted">${esc(a.email)}</div></td>
+        ${all ? `<td><b>${esc(a.quizTitle)}</b><div class="small muted">${esc(a.courseName)}</div></td>` : ''}
         <td>${a.status === 'IN_PROGRESS' ? '<span class="tag warn">Taking it</span>' : a.status === 'VOIDED' ? '<span class="tag bad">Voided</span>' : a.pending ? '<span class="tag">Grading…</span>' : '<span class="tag ok">Graded</span>'}
           ${a.review + a.failed ? ` <span class="tag warn">${a.review + a.failed} to review</span>` : ''}${a.endReason ? `<div class="small muted">${esc(a.endReason)}</div>` : ''}</td>
         <td class="num"><b>${a.status === 'SUBMITTED' ? pct(a.scorePct) : '—'}</b>${a.pointsTotal ? `<div class="small muted">${pts(a.pointsEarned)} / ${pts(a.pointsTotal)}</div>` : ''}</td>
         <td class="num">${a.leftCount}× <span class="small muted">(${a.focusWarnings} warning${a.focusWarnings === 1 ? '' : 's'})</span></td><td class="small nowrap">${esc(fmtDate(a.startedAt))}</td>
-        <td class="nowrap">${a.status === 'VOIDED' ? `<button class="btn small" data-reopen="${a.id}">Let continue</button> ` : ''}<button class="btn small" data-open="${a.id}">Open</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nobody has taken this quiz yet.</div>'}</div>`;
+        <td class="nowrap">${a.status === 'VOIDED' ? `<button class="btn small" data-reopen="${a.id}">Let continue</button> ` : ''}<button class="btn small" data-open="${a.id}">Open</button></td></tr>`;
+    main().innerHTML = `<div class="panel"><div class="hd"><div class="row"><h2>Results</h2><select id="rQuiz" style="width:auto">
+        <option value="all"${all ? ' selected' : ''}>All quizzes</option>
+        ${qz.map((q) => `<option value="${q.id}"${q.id === state.quizId ? ' selected' : ''}>${esc(q.title)} — ${esc(q.courseName)}</option>`).join('')}</select></div>
+      <div class="row">${!all && voided.length ? `<button class="btn" id="rReopenAll">Let all voided continue (${voided.length})</button>` : ''}<a class="btn" href="${all ? '/api/master/results.csv' : `/api/master/quizzes/${state.quizId}/results.csv`}">Download CSV</a></div></div>
+      <div class="bd"><div class="statgrid"><div class="stat"><b>${r.attempts.length}</b><span>Attempts</span></div><div class="stat"><b>${pct(avg === null ? null : Math.round(avg * 10) / 10)}</b><span>Average</span></div>
+        <div class="stat"><b>${r.attempts.filter((a) => a.status === 'IN_PROGRESS').length}</b><span>Taking it now</span></div><div class="stat"><b>${r.attempts.reduce((s, a) => s + a.review + a.failed, 0)}</b><span>Answers to review</span></div></div>
+        ${r.attempts.length > 1 ? `<div class="row" style="margin-top:12px"><input type="search" id="rFind" placeholder="${all ? 'Search a student, quiz or course' : 'Search a student'}" style="max-width:320px"><span class="small muted" id="rFound"></span></div>` : ''}
+        ${r.limited ? '<div class="small muted" style="margin-top:8px">Showing the newest tries only. Download CSV has all of them.</div>' : ''}</div>
+      ${r.attempts.length ? `<div class="tablewrap"><table class="list"><thead><tr><th>Student</th>${all ? '<th>Quiz</th>' : ''}<th>Status</th><th>Score</th><th>Left page</th><th>Started</th><th></th></tr></thead><tbody>
+      ${r.attempts.map(row).join('')}</tbody></table></div>` : `<div class="empty">${all ? 'No quiz has been taken yet.' : 'No one has taken this quiz yet.'}</div>`}</div>`;
     $('#rQuiz').onchange = () => { state.quizId = $('#rQuiz').value; showResults(); };
+    if ($('#rFind')) $('#rFind').oninput = () => {
+      const s = $('#rFind').value.trim().toLowerCase();
+      let n = 0;
+      $$('tr[data-find]').forEach((tr) => { const hit = !s || tr.dataset.find.includes(s); tr.hidden = !hit; if (hit) n++; });
+      $('#rFound').textContent = s ? `${n} found` : '';
+    };
     $$('[data-open]').forEach((b) => { b.onclick = () => openAttempt(b.dataset.open, r.attempts.find((a) => a.id === b.dataset.open), showResults); });
     $$('[data-reopen]').forEach((b) => { b.onclick = () => letContinue(r.attempts.find((a) => a.id === b.dataset.reopen), showResults); });
     if ($('#rReopenAll')) $('#rReopenAll').onclick = async () => {

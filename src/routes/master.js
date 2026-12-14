@@ -504,6 +504,28 @@ const attemptRow = (a) => ({
   submittedAt: a.submitted_at, endReason: a.end_reason, focusWarnings: a.focus_warnings, leftCount: a.left_count,
   scorePct: a.score_pct === null ? null : Number(a.score_pct), pointsEarned: a.points_earned === null ? null : Number(a.points_earned),
   pointsTotal: a.points_total === null ? null : Number(a.points_total), pending: a.pending, review: a.review || 0, failed: a.failed || 0,
+  quizId: a.quiz_id, quizTitle: a.quiz_title, courseName: a.course_name,
+});
+
+// All quizzes at once (Results -> "All quizzes"): newest first, with the quiz and course of each try
+const ALL_LIMIT = 3000;
+router.get('/results/attempts', async (req, res) => {
+  const rows = await db.many(`SELECT a.*, u.name, u.email, u.student_no, q.title AS quiz_title, c.name AS course_name,
+      (SELECT count(*)::int FROM answers an WHERE an.attempt_id = a.id AND (an.needs_review OR an.flagged) AND NOT an.review_done AND an.grade_status = 'done') AS review,
+      (SELECT count(*)::int FROM answers an WHERE an.attempt_id = a.id AND an.grade_status = 'failed') AS failed
+    FROM attempts a JOIN users u ON u.id = a.user_id JOIN quizzes q ON q.id = a.quiz_id JOIN courses c ON c.id = q.course_id
+    ORDER BY a.started_at DESC LIMIT ${ALL_LIMIT}`);
+  res.json({ ok: true, attempts: rows.map(attemptRow), limited: rows.length === ALL_LIMIT });
+});
+
+router.get('/results.csv', async (req, res) => {
+  const rows = await db.many(`SELECT a.*, u.name, u.email, u.student_no, q.title AS quiz_title, c.name AS course_name
+    FROM attempts a JOIN users u ON u.id = a.user_id JOIN quizzes q ON q.id = a.quiz_id JOIN courses c ON c.id = q.course_id ORDER BY a.started_at DESC`);
+  res.set('Content-Disposition', 'attachment; filename="All results.csv"').type('text/csv').send(toCsv([
+    ['Course', 'Quiz', 'Name', 'Email', 'Student no.', 'Status', 'Started', 'Handed in', 'Points', 'Out of', 'Score %', 'Still grading', 'Warnings', 'Left the page', 'Note'],
+    ...rows.map((a) => [a.course_name, a.quiz_title, a.name, a.email, a.student_no || '', a.status, a.started_at, a.submitted_at || '', a.points_earned === null ? '' : Number(a.points_earned),
+      a.points_total === null ? '' : Number(a.points_total), a.score_pct === null ? '' : Number(a.score_pct), a.pending, a.focus_warnings, a.left_count, a.end_reason || '']),
+  ]));
 });
 
 router.get('/quizzes/:id/attempts', async (req, res) => {

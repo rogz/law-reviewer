@@ -234,6 +234,14 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await rp.click('.dialog .ft button:has-text("Let them continue")');
     await rp.waitForFunction(() => !document.querySelector('[data-reopen]'));
     ok(true, 'Let continue: the quiz is no longer voided');
+    // ── Results: All quizzes ──
+    await rp.selectOption('#rQuiz', 'all');
+    await rp.locator('th', { hasText: 'Quiz' }).waitFor();
+    ok((await rp.locator('#rQuiz option').first().textContent()) === 'All quizzes' && await rp.locator('tbody tr', { hasText: 'Void quiz' }).count() > 0 && await rp.locator('tbody tr', { hasText: 'Warnings quiz' }).count() > 0,
+      'Results: "All quizzes" lists the tries of every quiz with a Quiz column');
+    await rp.fill('#rFind', 'void quiz');
+    ok(await rp.locator('tbody tr:visible', { hasText: 'Warnings quiz' }).count() === 0 && await rp.locator('tbody tr:visible', { hasText: 'Void quiz' }).count() > 0, 'Results: search narrows the list');
+    ok((await rp.getAttribute('a.btn:has-text("Download CSV")', 'href')) === '/api/master/results.csv', 'Results: Download CSV gives all results');
     await rp.close();
     await page.goto('/quiz?id=' + voidQuiz.id);
     await page.locator('#screen-quiz').waitFor();

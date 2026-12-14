@@ -180,6 +180,10 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   Download rubrics follows the bank's filters (owner asked to download only the new questions): it sends the ids in the list
   (`POST /master/courses/:id/rubrics.csv { ids }`; all of them = plain GET) and says "Download rubrics (N)" when filtered. New filter
   **Added**: today / last 7 days / last 30 days (`createdAt`). Uploading a smaller file leaves the other questions as they are.
+- **Results: All quizzes** (owner asked, Dec 2026): first choice in the Results dropdown. Every try of every quiz, newest first,
+  with a Quiz column (title and course), the same numbers on top, a search box (student, quiz or course; also on one quiz) and
+  Download CSV of all results (`GET /master/results/attempts`, at most 3000 shown; `GET /master/results.csv` has them all, with
+  Course and Quiz columns). "Let all voided continue" stays per quiz; Let continue and Open work on each row.
 - **Storage monitor** (owner asked, Dec 2026: "monitor the site storage usage"): everything (questions, answers, photos, course
   pictures) lives in the Neon database, so that is what fills up; the server disk only holds the app. `src/storage.js`, `GET
   /master/storage` (admins): database size vs Site settings "Database size limit (MB)" (`storageLimitMb`, default 512 = Neon free
