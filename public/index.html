@@ -43,7 +43,7 @@
   .quote p span { text-decoration: underline; text-decoration-color: var(--red); text-underline-offset: 6px; text-decoration-thickness: 2px; }
 
   footer.site { background: #000; color: #fff; }
-  footer.site .inner { max-width: 1180px; margin: 0 auto; padding: 28px 20px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 14px; }
+  footer.site .inner { max-width: 1180px; margin: 0 auto; padding: 28px 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 14px; }
   footer.site b { font-size: 17px; }
 </style>
 </head>
@@ -102,7 +102,7 @@
   <p>Every answer is graded against your quiz master's <span>guided answer</span>, and your quiz master can review any grade you question.</p>
 </section>
 
-<footer class="site"><div class="inner"><b>{site}</b><span>Essays graded with the help of AI · Reviewed by your quiz master</span></div><div class="inner foot-links"><nav><a href="/pricing">Pricing</a><a href="/terms">Terms and Conditions</a><a href="/privacy">Privacy Policy</a><a href="/refunds">Refund Policy</a><a href="/contact">Contact us</a></nav></div></footer>
+<footer class="site"><div class="inner"><b>{site}</b><nav class="foot-nav"><a href="/pricing">Pricing</a><a href="/terms">Terms and Conditions</a><a href="/privacy">Privacy Policy</a><a href="/refunds">Refund Policy</a><a href="/contact">Contact us</a></nav><span>Essays graded with the help of AI · Reviewed by your quiz master</span></div></footer>
 <script src="/assets/common.js"></script>
 <script>
 (function () {

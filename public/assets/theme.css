@@ -475,8 +475,7 @@ main.legal li { margin-bottom: 6px; }
 .legal-form #cNote.note { margin: 0 0 12px; }
 .legal-form .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .legal-contact dt { font-weight: 700; } .legal-contact dd { margin: 0; }
-footer.site .foot-links nav, .legal-foot nav { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13.5px; padding-top: 0; }
-footer.site .foot-links { padding-top: 0; }
+footer.site .foot-nav, .legal-foot nav { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13.5px; padding-top: 0; }
 footer.site a { color: #fff; opacity: .85; text-decoration: none; } footer.site a:hover { opacity: 1; text-decoration: underline; }
 .legal-foot { background: #000; color: #fff; }
 .legal-foot .inner { max-width: 1180px; margin: 0 auto; padding: 24px 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 14px; }
