@@ -127,6 +127,47 @@ function client(base) {
     const bad = await admin(`/master/questions/${qs[0].id}/rubric`, { rubric: { key_points: [] } });
     ok(!bad.ok, 'an empty rubric is refused');
 
+    // ── All rubrics in one spreadsheet: download, edit, upload ──
+    {
+      const { parseCsv, toCsv } = require('../src/util');
+      const saved = await db.many('SELECT id, rubric, rubric_status, rubric_verified, rubric_model FROM questions WHERE course_id = $1', [c.id]);
+      const dl = await admin(`/master/courses/${c.id}/rubrics.csv`);
+      const grid = parseCsv(dl.text).filter((r) => r.some((x) => x !== ''));
+      const kpCount = qs.slice(0, 5).reduce((n, q) => n + q.rubric.key_points.length, 0);
+      ok(grid[0].join() === 'QuestionID,Topic,Question,Part,KeyPoint,Weight,Conclusion,Alternatives,Notes,Status' && grid.length === 1 + kpCount + 1,
+        'rubrics CSV: one row per key point, plus an empty row for the question without a rubric');
+      ok(grid.some((r) => r[0] === qs[5].qcode && r[4] === ''), 'rubrics CSV: the question without a rubric has a row to fill in');
+      const same = await admin(`/master/courses/${c.id}/rubrics/import`, { csv: dl.text });
+      ok(same.ok && same.changes === 0 && same.preview.filter((i) => i.state === 'same').length === 5 && same.preview.find((i) => i.qcode === qs[5].qcode).state === 'empty',
+        'uploading it unchanged: nothing to update');
+      // edit: a weight in PIL-001, a new key point in PIL-003, a rubric for PIL-006, a bad Part in PIL-004, an unknown ID
+      const rows = grid.map((r) => r.slice());
+      const firstOf = (code) => rows.findIndex((r) => r[0] === code);
+      rows[firstOf(qs[0].qcode)][5] = '55';
+      rows.splice(firstOf(qs[2].qcode) + 1, 0, [qs[2].qcode, '', '', 'Application', 'Applies the rule to the spouses', '10', '', '', '', '']);
+      const r6 = rows[firstOf(qs[5].qcode)];
+      r6[3] = 'Answer'; r6[4] = 'Says the marriage is valid'; r6[5] = '40'; r6[6] = 'Valid.'; r6[7] = 'Void, if the court finds bad faith | Voidable';
+      rows.push([qs[5].qcode, '', '', 'Legal basis', 'Article 26 of the Family Code', '60', '', '', '', '']);
+      rows[firstOf(qs[3].qcode)][3] = 'Something';
+      rows.push(['NOPE-9', '', '', 'Answer', 'x', '10', '', '', '', '']);
+      const csv = toCsv(rows);
+      const pv = await admin(`/master/courses/${c.id}/rubrics/import`, { csv });
+      const st = (code) => pv.preview.find((i) => i.qcode === code);
+      ok(pv.changes === 3 && st(qs[0].qcode).state === 'changed' && st(qs[2].qcode).state === 'changed' && st(qs[5].qcode).state === 'new' && st(qs[1].qcode).state === 'same',
+        'preview: 2 changed, 1 new, the rest unchanged');
+      ok(st(qs[3].qcode).state === 'problem' && /Part must be/.test(st(qs[3].qcode).problems[0]) && st('NOPE-9').state === 'problem', 'preview: a wrong Part and an unknown ID are problems');
+      const sv = await admin(`/master/courses/${c.id}/rubrics/import`, { csv, save: true, approve: true });
+      ok(sv.ok && sv.saved === 3 && sv.problems === 2, 'saving updates only the 3 changed rubrics');
+      const after = new Map((await admin(`/master/courses/${c.id}/questions`)).questions.map((q) => [q.qcode, q]));
+      const q6 = after.get(qs[5].qcode);
+      ok(after.get(qs[0].qcode).rubric.key_points[0].weight === 55 && after.get(qs[2].qcode).rubric.key_points.length === qs[2].rubric.key_points.length + 1,
+        'the new weight and the new key point are saved');
+      ok(q6.rubricStatus === 'approved' && !q6.rubricVerified && q6.rubric.key_points[1].part === 'basis' && q6.rubric.alternatives.length === 2 && q6.rubric.conclusion === 'Valid.',
+        'a rubric written in the spreadsheet: approved (verify later), parts, alternatives and conclusion read');
+      ok(after.get(qs[3].qcode).rubric.key_points[0].part === qs[3].rubric.key_points[0].part, 'a rubric with a problem is left as it was');
+      for (const r of saved) await db.query('UPDATE questions SET rubric = $2, rubric_status = $3, rubric_verified = $4, rubric_model = $5 WHERE id = $1', [r.id, r.rubric && JSON.stringify(r.rubric), r.rubric_status, r.rubric_verified, r.rubric_model]);
+    }
+
     // ── Quiz: draw 3 from the approved pool (5 approved; PIL-006 not approved) ──
     const quiz = await admin('/master/quizzes', { courseId: c.id, title: 'PIL Quiz 1', drawCount: 3, timeLimitMin: 30, focusWarnings: 2, focusAction: 'submit', published: true });
     ok(quiz.ok, 'quiz saved');

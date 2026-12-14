@@ -170,6 +170,13 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   Tested by the owner: printing works in SEB on **Windows**, not on **Mac** (Print does nothing: SEB for Mac ignores `print()`).
   So the Print button checks whether a print window opened (`beforeprint` within 0.8 s); if not, a dialog explains the steps
   (in SEB: Quit Safe Exam Browser, sign in on Safari/Chrome, My results, Print; elsewhere: Ctrl/Cmd+P or another browser).
+- **Rubrics in one spreadsheet** (owner asked, Dec 2026: download all rubrics, edit them, upload to update them all): Question bank →
+  **Download rubrics** (`GET /master/courses/:id/rubrics.csv`): one row per key point, columns QuestionID, Topic, Question, Part, KeyPoint,
+  Weight, Conclusion, Alternatives (separated by |), Notes, Status (question-level ones on the first row; a question without a rubric gets
+  one empty row). **Upload rubrics** (`POST /master/courses/:id/rubrics/import`, preview then save): rows are grouped by QuestionID;
+  only rubrics that changed are saved (`normalizeRubric` compared), "Approve the changed rubrics" (default on: approved, Verify later;
+  off: Check rubric). Problems (unknown ID, wrong Part, bad Weight, rows of one question apart) skip that question. Dropping a file
+  with a KeyPoint column on the bank page opens this upload, not the questions upload.
 - **Storage monitor** (owner asked, Dec 2026: "monitor the site storage usage"): everything (questions, answers, photos, course
   pictures) lives in the Neon database, so that is what fills up; the server disk only holds the app. `src/storage.js`, `GET
   /master/storage` (admins): database size vs Site settings "Database size limit (MB)" (`storageLimitMb`, default 512 = Neon free

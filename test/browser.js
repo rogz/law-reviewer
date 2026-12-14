@@ -409,6 +409,18 @@ const visible = (page, sel) => page.locator(sel).isVisible();
     await mp.selectOption('#bCourse', { label: 'Commercial Law II' });
     await mp.waitForFunction(() => document.querySelector('#bRows').textContent.includes('Dropped question?'));
     ok(true, 'Move to another course: the question is now in the other course');
+    // ── Rubrics spreadsheet: upload a rubric written in Excel ──
+    const dropCode = (await mp.locator('#bRows tr', { hasText: 'Dropped question?' }).locator('td').first().textContent()).trim();
+    const rubricCsv = 'QuestionID,Topic,Question,Part,KeyPoint,Weight,Conclusion,Alternatives,Notes,Status\n'
+      + dropCode + ',,,Answer,Says yes,30,Yes.,,,\n' + dropCode + ',,,Legal basis,Cites the rule,70,,,,\n';
+    await mp.click('#bRubUp');
+    await mp.setInputFiles('#rbFile', { name: 'rubrics.csv', mimeType: 'text/csv', buffer: Buffer.from(rubricCsv) });
+    await mp.locator('#rbPreview table').waitFor();
+    ok((await mp.textContent('#rbSave')) === 'Save 1 rubric' && (await mp.textContent('#rbPreview')).includes('1 rubric will be updated'), 'Upload rubrics: the preview shows the 1 rubric to update');
+    await mp.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/rubrics-upload.png' : '/dev/null' }).catch(() => {});
+    await mp.click('#rbSave');
+    await mp.locator('#bRows tr', { hasText: 'Dropped question?' }).locator('.tag', { hasText: 'Approved' }).waitFor();
+    ok(true, 'Upload rubrics: the rubric is saved and approved');
     await sp.close();
     await mp.close();
 

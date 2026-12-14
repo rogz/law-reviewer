@@ -281,6 +281,8 @@
           ${drafts.length ? `<button class="btn small" id="bApproveAll">Approve all ${drafts.length} rubric${drafts.length === 1 ? '' : 's'}</button>` : ''}
           ${unverified.length ? `<span class="small muted">${unverified.length} to verify later</span>` : ''}
           <button class="btn small" id="bMove" title="Move the questions in the list below to another course">Move to another course</button>
+          <a class="btn small" href="/api/master/courses/${state.courseId}/rubrics.csv" title="All the rubrics of this course in one spreadsheet, to edit and upload again">Download rubrics</a>
+          <button class="btn small" id="bRubUp" title="Upload the rubrics spreadsheet after editing it">Upload rubrics</button>
           <select id="bState" style="width:auto;margin-left:auto"><option value="">All rubrics</option><option value="none">No rubric</option><option value="draft">Check rubric</option>
             <option value="unverified">Verify later</option><option value="verified">Verified</option></select>
           <select id="bTopic" style="width:auto"><option value="">All topics</option>${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
@@ -310,6 +312,7 @@
     $('#bCourse').onchange = () => { state.courseId = $('#bCourse').value; localStorage.setItem('lr-course', state.courseId); showBank(); };
     $('#bAdd').onclick = () => editQuestion(null);
     $('#bImport').onclick = () => importCsv();
+    $('#bRubUp').onclick = () => importRubrics();
     if ($('#bGen')) $('#bGen').onclick = () => generateAll(noRubric);
   }
 
@@ -418,6 +421,69 @@
     if (firstFile) load(firstFile);
   }
 
+  /** Upload the rubrics spreadsheet (from "Download rubrics", edited in Excel): preview, then save only the changed ones. */
+  function importRubrics(firstFile) {
+    const name = ((state.courseList || []).find((c) => c.id === state.courseId) || {}).name || 'this course';
+    const d = dialog('Upload rubrics (CSV)', `
+      <ol style="margin:0 0 12px;padding-left:20px">
+        <li>Click <b>Download rubrics</b> on the Question bank page: all the rubrics of ${esc(name)}, one row per key point.</li>
+        <li>Edit it in Excel or Google Sheets: change the key points and weights, add rows for new key points, delete rows to remove them.</li>
+        <li>Save it as <b>CSV UTF-8</b> and drop it here. Only the rubrics you changed are updated.</li></ol>
+      <table class="list" style="margin-bottom:12px"><thead><tr><th>Column</th><th>What to put</th></tr></thead><tbody>
+        <tr><td><b>QuestionID</b></td><td>Which question the row belongs to (don't change it)</td></tr>
+        <tr><td><b>Part</b></td><td>Answer, Legal basis, Application or Conclusion</td></tr>
+        <tr><td><b>KeyPoint</b></td><td>What the student must say</td></tr>
+        <tr><td><b>Weight</b></td><td>How much it counts (usually all the weights of a question add up to 100)</td></tr>
+        <tr><td><b>Conclusion, Alternatives, Notes</b></td><td>On the first row of each question. Separate alternative answers with a straight line ( <b>|</b> )</td></tr>
+        <tr><td class="muted">Topic, Question, Status</td><td class="muted">Only to help you read the file; they are not changed by uploading</td></tr></tbody></table>
+      <label class="dropzone" id="rbDrop">
+        <input type="file" id="rbFile" accept=".csv,text/csv">
+        <span class="dz-icon" aria-hidden="true"></span>
+        <b id="rbDropText">Drag your rubrics CSV here</b>
+        <span class="small muted" id="rbDropHint">or click to choose it from your computer</span>
+      </label>
+      <div id="rbPreview" style="margin-top:12px"></div>
+      <label class="check" style="margin-top:10px"><input type="checkbox" id="rbApprove" checked> Approve the changed rubrics (used in quizzes right away, marked “Verify later”)</label>`, {
+      wide: true,
+      buttons: [{ label: 'Cancel' }, { label: 'Save the changes', primary: true, id: 'rbSave', onClick: async (ov) => {
+        if (!ov.__csv) throw new Error('Choose the rubrics CSV first.');
+        const r = await api('/master/courses/' + state.courseId + '/rubrics/import', { csv: ov.__csv, save: true, approve: $('#rbApprove', ov).checked });
+        toast(`${r.saved} rubric${r.saved === 1 ? '' : 's'} updated${r.same ? ', ' + r.same + ' unchanged' : ''}${r.problems ? ', ' + r.problems + ' skipped (problems)' : ''}`, r.problems > 0); showBank();
+      } }],
+    });
+    const zone = $('#rbDrop', d.el);
+    const stateTag = (i) => (i.state === 'changed' ? '<span class="tag warn">Changed</span>' : i.state === 'new' ? '<span class="tag ok">New rubric</span>'
+      : i.state === 'same' ? '<span class="tag grey">No change</span>' : i.state === 'empty' ? '<span class="tag grey">No key points: skipped</span>'
+      : `<span class="tag bad">${esc(i.problems.join('; '))}</span>`);
+    const load = async (f) => {
+      if (!f) return;
+      zone.classList.add('has-file');
+      $('#rbDropText', d.el).textContent = f.name;
+      $('#rbDropHint', d.el).textContent = 'Drop another file here, or click, to choose a different one';
+      if (/\.(xlsx?|ods|numbers)$/i.test(f.name)) {
+        d.el.__csv = null;
+        $('#rbPreview', d.el).innerHTML = '<div class="note bad">That is a spreadsheet file, not a CSV. In Excel choose <b>File → Save As</b> and pick <b>CSV UTF-8 (Comma delimited)</b>, then drop that file here. (Google Sheets: File → Download → Comma-separated values.)</div>';
+        return;
+      }
+      const text = await f.text();
+      try {
+        const r = await api('/master/courses/' + state.courseId + '/rubrics/import', { csv: text });
+        d.el.__csv = text;
+        const bad = r.preview.filter((i) => i.state === 'problem').length;
+        $('#rbPreview', d.el).innerHTML = `<div class="note ${bad ? 'warn' : r.changes ? 'ok' : 'info'}">${r.changes ? `${r.changes} rubric${r.changes === 1 ? '' : 's'} will be updated.` : 'Nothing changed in this file.'}${bad ? ` ${bad} with problems will be skipped: fix them in the file and upload it again.` : ''}</div>
+          <div class="tablewrap" style="max-height:300px;overflow:auto;margin-top:8px"><table class="list"><thead><tr><th>ID</th><th>Question</th><th>Key points</th><th>Weights total</th><th></th></tr></thead><tbody>
+          ${r.preview.map((i) => `<tr><td class="nowrap"><b>${esc(i.qcode)}</b></td><td><div class="clamp">${esc(i.question)}</div></td><td class="num">${i.points}</td>
+            <td class="num">${i.total === undefined ? '' : i.total}${i.total !== undefined && i.total !== 100 ? ' <span class="small muted">(not 100)</span>' : ''}</td><td>${stateTag(i)}</td></tr>`).join('')}</tbody></table></div>`;
+        $('#rbSave', d.el).textContent = r.changes ? `Save ${r.changes} rubric${r.changes === 1 ? '' : 's'}` : 'Save the changes';
+      } catch (err) { d.el.__csv = null; $('#rbPreview', d.el).innerHTML = `<div class="note bad">${esc(err.message)}</div>`; }
+    };
+    $('#rbFile', d.el).onchange = (e) => load(e.target.files[0]);
+    ['dragenter', 'dragover'].forEach((ev) => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add('over'); }));
+    ['dragleave', 'dragend'].forEach((ev) => zone.addEventListener(ev, () => zone.classList.remove('over')));
+    zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); load(e.dataTransfer.files[0]); });
+    if (firstFile) load(firstFile);
+  }
+
   // Dropping a CSV anywhere on the Question bank page opens the upload box with it
   const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
   const onBank = () => (location.hash || '#home') === '#bank' && !document.querySelector('.overlay');
@@ -427,7 +493,10 @@
     document.body.classList.remove('drop-page');
     if (!hasFiles(e)) return;
     e.preventDefault(); // never let the browser open a dropped file in place of the site
-    if (onBank() && e.dataTransfer.files[0]) importCsv(e.dataTransfer.files[0]);
+    const f = e.dataTransfer.files[0];
+    if (!onBank() || !f) return;
+    // a rubrics file (it has a KeyPoint column) opens the rubrics upload instead
+    f.slice(0, 400).text().then((t) => (/key\s*point/i.test(t.split(/\r?\n/)[0]) ? importRubrics(f) : importCsv(f))).catch(() => importCsv(f));
   });
 
   function rubricRow(k) {

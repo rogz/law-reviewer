@@ -305,6 +305,94 @@ router.get('/courses/:id/questions.csv', async (req, res) => {
 
 // ───────── Rubrics ─────────
 
+// All the rubrics of a course in one spreadsheet, one row per key point, to edit in Excel and upload again.
+// Conclusion, Alternatives (separated by " | ") and Notes are on the first row of each question.
+const RUBRIC_COLS = ['QuestionID', 'Topic', 'Question', 'Part', 'KeyPoint', 'Weight', 'Conclusion', 'Alternatives', 'Notes', 'Status'];
+const statusLabel = (q) => (q.rubric_status === 'approved' ? (q.rubric_verified ? 'Verified' : 'Approved') : q.rubric_status === 'draft' ? 'Check rubric' : 'No rubric');
+
+router.get('/courses/:id/rubrics.csv', async (req, res) => {
+  const c = await getCourse(req.params.id);
+  const qs = await db.many('SELECT * FROM questions WHERE course_id = $1 AND NOT archived ORDER BY qcode', [c.id]);
+  const rows = [RUBRIC_COLS];
+  for (const q of qs) {
+    const r = q.rubric || { key_points: [] };
+    const kps = r.key_points && r.key_points.length ? r.key_points : [{ part: '', point: '', weight: '' }];
+    kps.forEach((k, i) => rows.push([q.qcode, i ? '' : q.topic, i ? '' : q.question, k.part ? grading.PART_NAMES[k.part] : '', k.point, k.weight,
+      i ? '' : r.conclusion || '', i ? '' : (r.alternatives || []).join(' | '), i ? '' : r.notes || '', i ? '' : statusLabel(q)]));
+  }
+  res.set('Content-Disposition', `attachment; filename="${c.name.replace(/[^\w -]/g, '')} rubrics.csv"`).type('text/csv').send(toCsv(rows));
+});
+
+/** Reads a rubrics CSV into one entry per question: { qcode, rows, rubric | problems }. */
+function readRubricCsv(text) {
+  const rows = parseCsv(text);
+  if (rows.length < 2) throw fail(400, 'EMPTY', 'The file has no rubrics (the first row must be the column names).');
+  const head = rows[0].map((h) => String(h).toLowerCase().replace(/[^a-z]/g, ''));
+  const col = (...names) => head.findIndex((h) => names.includes(h));
+  const ci = { qcode: col('questionid', 'id', 'code', 'qid'), part: col('part', 'alac'), point: col('keypoint', 'point', 'keypoints'), weight: col('weight', 'weights'),
+    conclusion: col('conclusion'), alts: col('alternatives', 'alternative', 'acceptedalternatives'), notes: col('notes', 'note') };
+  if (ci.qcode < 0 || ci.point < 0) throw fail(400, 'COLUMNS', 'This is not a rubrics file: it needs the columns QuestionID and KeyPoint. Use "Download rubrics" to get one.');
+  const items = [];
+  let cur = null;
+  rows.slice(1).forEach((r, i) => {
+    const cell = (k) => (ci[k] >= 0 ? String(r[ci[k]] === undefined ? '' : r[ci[k]]).trim() : '');
+    if (!r.some((x) => String(x).trim())) return;
+    const qcode = cell('qcode');
+    if (qcode && (!cur || cur.qcode !== qcode)) {
+      if (items.some((x) => x.qcode === qcode)) { cur = items.find((x) => x.qcode === qcode); cur.problems.push('its rows are not together in the file'); }
+      else { cur = { qcode, firstRow: i + 2, points: [], conclusion: '', alts: '', notes: '', problems: [] }; items.push(cur); }
+    }
+    if (!cur) return; // rows before the first question ID
+    ['conclusion', 'alts', 'notes'].forEach((k) => { if (!cur[k] && cell(k)) cur[k] = cell(k); });
+    const point = cell('point');
+    if (!point) return;
+    const partText = cell('part').toLowerCase();
+    const part = /^ans/.test(partText) ? 'answer' : /basis|legal|law|rule/.test(partText) ? 'basis' : /appl/.test(partText) ? 'application' : /concl/.test(partText) ? 'conclusion' : null;
+    if (!part) cur.problems.push(`row ${i + 2}: Part must be Answer, Legal basis, Application or Conclusion`);
+    const w = cell('weight');
+    if (w === '' || !(Number(w) >= 0) || Number(w) > 100) cur.problems.push(`row ${i + 2}: Weight must be a number from 0 to 100`);
+    cur.points.push({ part: part || 'basis', point, weight: Number(w) || 0 });
+  });
+  for (const it of items) {
+    if (!it.points.length) { it.empty = true; continue; }
+    if (it.points.length > 15) it.problems.push('at most 15 key points');
+    if (!it.problems.length) {
+      it.rubric = grading.normalizeRubric({ key_points: it.points, conclusion: it.conclusion, notes: it.notes, alternatives: it.alts.split('|').map((x) => x.trim()).filter(Boolean) });
+      it.total = it.rubric.key_points.reduce((a, k) => a + k.weight, 0);
+    }
+  }
+  return items;
+}
+
+const sameRubric = (a, b) => {
+  if (!a || !b) return false;
+  try { return JSON.stringify(grading.normalizeRubric(a)) === JSON.stringify(grading.normalizeRubric(b)); } catch (e) { return false; }
+};
+
+// Preview (save false) or save the uploaded rubrics. Only changed rubrics are saved; approve = used in quizzes right away
+// ("Approved", to verify later), otherwise they wait as "Check rubric".
+router.post('/courses/:id/rubrics/import', express.json({ limit: '10mb' }), async (req, res) => {
+  const c = await getCourse(req.params.id);
+  const items = readRubricCsv(req.body && req.body.csv);
+  const qs = new Map((await db.many('SELECT id, qcode, question, rubric, rubric_status, archived FROM questions WHERE course_id = $1', [c.id])).map((q) => [q.qcode, q]));
+  for (const it of items) {
+    const q = qs.get(it.qcode);
+    if (!q) it.problems.push('no question with this ID in ' + c.name);
+    else if (q.archived) it.problems.push('this question is archived');
+    it.question = q ? q.question : '';
+    it.state = it.problems.length ? 'problem' : it.empty ? 'empty' : sameRubric(q.rubric, it.rubric) ? 'same' : q.rubric ? 'changed' : 'new';
+  }
+  const toSave = items.filter((i) => i.state === 'changed' || i.state === 'new');
+  const preview = items.map((i) => ({ qcode: i.qcode, row: i.firstRow, question: i.question, points: i.rubric ? i.rubric.key_points.length : i.points.length, total: i.total, state: i.state, problems: i.problems }));
+  if (!bool(req.body.save, false)) return res.json({ ok: true, preview, changes: toSave.length });
+  const approve = bool(req.body.approve, true);
+  for (const it of toSave) {
+    await db.query(`UPDATE questions SET rubric = $3, rubric_status = $4, rubric_verified = false, rubric_model = 'Uploaded rubric', updated_at = now()
+      WHERE course_id = $1 AND qcode = $2`, [c.id, it.qcode, JSON.stringify(it.rubric), approve ? 'approved' : 'draft']);
+  }
+  res.json({ ok: true, saved: toSave.length, same: items.filter((i) => i.state === 'same').length, problems: items.filter((i) => i.state === 'problem').length });
+});
+
 router.post('/questions/:id/rubric/generate', async (req, res) => {
   const q = await getQuestion(req.params.id);
   try {
