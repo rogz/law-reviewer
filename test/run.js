@@ -356,15 +356,32 @@ function client(base) {
 
     // ── Policy pages for PayMongo: Pricing, Terms, Privacy, Refunds ──
     {
-      const b = await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '', bizEmail: 'not-an-email' });
-      ok(!b.ok && b.code === 'EMAIL', 'Site settings: a wrong contact email is refused');
-      await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '', bizName: 'Demo Review Center', bizEmail: 'help@demo.test', bizPhone: '0917 000 0000', bizAddress: 'Manila' });
+      await db.query(`INSERT INTO settings (key, value) VALUES ('bizEmail', '"owner-private@demo.test"') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
+      await admin('/master/settings', { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '', bizName: 'Demo Review Center', bizPhone: '0917 000 0000', bizAddress: 'Manila' });
       const html = {};
-      for (const p of ['pricing', 'terms', 'privacy', 'refunds']) {
+      for (const p of ['pricing', 'terms', 'privacy', 'refunds', 'contact']) {
         const r = await fetch(BASE + '/' + p);
         html[p] = r.status === 200 ? await r.text() : '';
       }
-      ok(Object.values(html).every((h) => h.includes('Demo Review Center') && h.includes('help@demo.test') && h.includes('href="/refunds"')), 'policy pages: open to everyone, with the business details and links to each other');
+      ok(Object.values(html).every((h) => h.includes('Demo Review Center') && h.includes('href="/contact"') && h.includes('href="/refunds"')), 'policy pages: open to everyone, with the business details and links to each other');
+      ok(Object.values(html).every((h) => !h.includes('mailto:') && !h.includes('@demo.test')), 'policy pages: no email address is shown');
+      ok(html.contact.includes('id="contactForm"') && html.contact.includes('Subject') && html.refunds.includes('<a href="/contact">Contact us</a>'), 'Contact us: a form with a subject and message; the policies point to it');
+      const send = (body) => fetch(BASE + '/api/contact', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(body) }).then((r) => r.json());
+      ok((await send({ name: 'Visitor', email: 'not-an-email', subject: 'Hi', message: 'Hello' })).code === 'EMAIL', 'Contact us: a wrong email is refused');
+      ok((await send({ name: 'Visitor', email: 'v@x.test', subject: '', message: 'Hello' })).code === 'MISSING', 'Contact us: the subject is needed');
+      ok((await send({ name: 'Visitor', email: 'v@x.test', subject: 'Refund', message: 'Please refund my 5 credits.' })).ok, 'Contact us: anyone can send a message');
+      await send({ name: 'Robot', email: 'r@x.test', subject: 'Buy', message: 'spam', website: 'http://spam.test' });
+      const msgs = await admin('/master/messages');
+      ok(msgs.messages.length === 1 && msgs.messages[0].subject === 'Refund' && !msgs.messages[0].done, 'Messages: the admin sees it (the robot one is dropped)');
+      ok((await admin('/master/overview')).counts.messages === 1, 'Messages: counted as new on the dashboard');
+      ok(!(await stu('/master/messages')).ok, 'Messages: students cannot read them');
+      await admin('/master/messages/' + msgs.messages[0].id, { done: true });
+      ok((await admin('/master/overview')).counts.messages === 0, 'Messages: marked as done');
+      await admin('/master/messages/' + msgs.messages[0].id + '/delete', {});
+      ok((await admin('/master/messages')).messages.length === 0, 'Messages: deleted');
+      let lim; for (let i = 0; i < 5; i++) lim = await send({ name: 'V', email: 'v@x.test', subject: 'S' + i, message: 'M' });
+      ok(lim.code === 'TOO_MANY', 'Contact us: at most 5 messages an hour from one place');
+      await db.query('DELETE FROM contact_messages');
       ok(html.pricing.includes('Philippine pesos (PHP)') && /₱\d/.test(html.pricing) && html.pricing.includes('What we offer'), 'Pricing: prices in PHP and what the business offers');
       ok(/no recurring/i.test(html.terms) && /no subscriptions/i.test(html.refunds), 'Terms and Refunds: no recurring payments');
       ok(html.refunds.includes('within <b>7 days</b>') && html.privacy.includes('Data Privacy Act of 2012'), 'Refunds: 7 days for unused purchases; Privacy: Data Privacy Act');

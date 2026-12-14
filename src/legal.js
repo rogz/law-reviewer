@@ -16,6 +16,7 @@ const PAGES = [
   ['/terms', 'Terms and Conditions'],
   ['/privacy', 'Privacy Policy'],
   ['/refunds', 'Refund and Cancellation Policy'],
+  ['/contact', 'Contact us'],
 ];
 
 /** The business details from Site settings, with the site name as the fallback business name. */
@@ -23,7 +24,6 @@ function biz(s) {
   return {
     name: s.bizName || s.siteName || 'Law Reviewer',
     site: s.siteName || 'Law Reviewer',
-    email: s.bizEmail || '',
     phone: s.bizPhone || '',
     address: s.bizAddress || '',
   };
@@ -32,23 +32,23 @@ function biz(s) {
 function contactHtml(b) {
   const rows = [
     ['Business', esc(b.name)],
-    b.email ? ['Email', `<a href="mailto:${esc(b.email)}">${esc(b.email)}</a>`] : null,
+    ['Message', '<a href="/contact">Send us a message</a> (we reply by email)'],
     b.phone ? ['Phone', esc(b.phone)] : null,
     b.address ? ['Address', esc(b.address).replace(/\n/g, '<br>')] : null,
   ].filter(Boolean);
   return `<dl class="legal-contact">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 }
-const askUs = (b) => (b.email ? `email us at <a href="mailto:${esc(b.email)}">${esc(b.email)}</a>` : 'contact us using the details below');
+const askUs = () => 'send us a message through our <a href="/contact">Contact us</a> page';
 
 function layout(s, title, body, here) {
   const b = biz(s);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>${esc(title)} · ${esc(b.site)}</title><link rel="stylesheet" href="/assets/theme.css"></head>
 <body class="legal-page"><header class="legal-top"><a href="/" class="legal-brand"><img src="/assets/logo.svg" alt="" width="26" height="26">${esc(b.site)}</a>
-<nav>${PAGES.map(([href, t]) => `<a href="${href}"${href === here ? ' aria-current="page"' : ''}>${t.replace(' and Conditions', '').replace(' and Cancellation Policy', 's').replace(' Policy', '')}</a>`).join('')}</nav></header>
-<main class="wrap legal"><h1>${esc(title)}</h1>${here === '/pricing' ? '' : `<p class="muted small">Effective ${EFFECTIVE}</p>`}
+<nav>${PAGES.map(([href, t]) => `<a href="${href}"${href === here ? ' aria-current="page"' : ''}>${t.replace(' and Conditions', '').replace(' and Cancellation Policy', 's').replace(' Policy', '').replace('Contact us', 'Contact')}</a>`).join('')}</nav></header>
+<main class="wrap legal"><h1>${esc(title)}</h1>${here === '/pricing' || here === '/contact' ? '' : `<p class="muted small">Effective ${EFFECTIVE}</p>`}
 ${body}
-<h2>Contact us</h2>${contactHtml(b)}
+${here === '/contact' ? '' : `<h2>Contact us</h2>${contactHtml(b)}`}
 </main>${footer(s)}</body></html>`;
 }
 
@@ -193,9 +193,50 @@ within 5 to 10 business days, depending on the method. The refunded credits or d
 <p>See also our <a href="/terms">Terms and Conditions</a> and <a href="/pricing">Pricing</a>.</p>`, '/refunds');
 }
 
-async function render(which) {
+function contact(s, user) {
+  const b = biz(s);
+  const v = (k) => (user ? esc(user[k] || '') : '');
+  return layout(s, 'Contact us', `
+<p>Questions about your account, a payment, a refund or your privacy? Send us a message here and we will reply to the email address you give,
+usually within 3 business days.</p>
+<form id="contactForm" class="legal-form" novalidate>
+<div class="row" style="gap:12px"><div class="field" style="flex:1;min-width:200px"><label for="cName">Your name</label><input type="text" id="cName" name="name" maxlength="120" required autocomplete="name" value="${v('name')}"></div>
+<div class="field" style="flex:1;min-width:200px"><label for="cEmail">Your email (we reply here)</label><input id="cEmail" name="email" type="email" maxlength="200" required autocomplete="email" value="${v('email')}"></div></div>
+<div class="field"><label for="cSubject">Subject</label><input type="text" id="cSubject" name="subject" maxlength="150" required placeholder="e.g. Refund for 5 credits"></div>
+<div class="field"><label for="cMessage">Message</label><textarea id="cMessage" name="message" rows="7" maxlength="4000" required
+ placeholder="For payments or refunds, include the date, what you bought and the PayMongo reference number."></textarea></div>
+<div class="hp" aria-hidden="true"><label for="cWebsite">Leave this empty</label><input type="text" id="cWebsite" name="website" tabindex="-1" autocomplete="off"></div>
+<p class="small muted">We use what you send only to answer you (see our <a href="/privacy">Privacy Policy</a>).</p>
+<div id="cNote" role="status"></div>
+<button class="btn" type="submit" id="cSend">Send message</button>
+</form>
+<div id="cDone" class="note ok" hidden><b>Thank you, your message was sent.</b> We will reply to your email, usually within 3 business days.</div>
+${b.address || b.phone ? `<h2>Other ways to reach us</h2><dl class="legal-contact"><dt>Business</dt><dd>${esc(b.name)}</dd>${b.phone ? `<dt>Phone</dt><dd>${esc(b.phone)}</dd>` : ''}${b.address ? `<dt>Address</dt><dd>${esc(b.address).replace(/\n/g, '<br>')}</dd>` : ''}</dl>` : ''}
+<script>
+(function () {
+  var f = document.getElementById('contactForm'), note = document.getElementById('cNote'), btn = document.getElementById('cSend');
+  f.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var d = {}; ['name', 'email', 'subject', 'message', 'website'].forEach(function (k) { d[k] = f.elements[k].value; });
+    note.className = ''; note.textContent = '';
+    if (!d.name.trim() || !d.email.trim() || !d.subject.trim() || !d.message.trim()) { note.className = 'note bad'; note.textContent = 'Please fill in your name, email, subject and message.'; return; }
+    btn.disabled = true; btn.textContent = 'Sending…';
+    fetch('/api/contact', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(d) })
+      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (r.ok) { f.hidden = true; document.getElementById('cDone').hidden = false; return; }
+        note.className = 'note bad'; note.textContent = r.error || 'The message could not be sent. Please try again.';
+      })
+      .catch(function () { note.className = 'note bad'; note.textContent = 'The message could not be sent. Check your internet connection and try again.'; })
+      .then(function () { btn.disabled = false; btn.textContent = 'Send message'; });
+  });
+})();
+</script>`, '/contact');
+}
+
+async function render(which, user) {
   const s = await getSettings();
-  return { pricing, terms, privacy, refunds }[which](s);
+  return { pricing, terms, privacy, refunds, contact }[which](s, user);
 }
 
 module.exports = { render, footer, PAGES, biz, REFUND_DAYS };

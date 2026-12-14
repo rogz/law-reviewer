@@ -12,7 +12,6 @@ const DEFAULTS = {
   sebStrict: false,
   // Business details on the public policy pages (Terms, Privacy, Refunds, Pricing), which PayMongo asks for
   bizName: '',
-  bizEmail: '',
   bizPhone: '',
   bizAddress: '',
   storageLimitMb: 512,   // the database plan's size limit (Neon's free plan: 0.5 GB); the dashboard warns at 80%

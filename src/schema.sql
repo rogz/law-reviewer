@@ -216,6 +216,22 @@ CREATE TABLE IF NOT EXISTS avatars (
 -- How many credits a try used (bigger quizzes cost more); empty on older tries = 1
 ALTER TABLE attempts ADD COLUMN IF NOT EXISTS credits_used integer;
 
+-- Messages sent from the public Contact us page (/contact); admins read them in the Messages tab.
+-- The owner's email is never shown on the site (owner's decision, Dec 2026).
+CREATE TABLE IF NOT EXISTS contact_messages (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    uuid REFERENCES users(id) ON DELETE SET NULL,
+  name       text NOT NULL,
+  email      text NOT NULL,
+  subject    text NOT NULL,
+  message    text NOT NULL,
+  done       boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS contact_messages_created ON contact_messages (created_at DESC);
+-- the contact email once shown on the policy pages: no longer used, so it is not kept
+DELETE FROM settings WHERE key = 'bizEmail';
+
 -- Storage monitor (src/storage.js): database size, one row a day, written when an admin opens the dashboard
 CREATE TABLE IF NOT EXISTS storage_log (
   day      date PRIMARY KEY,

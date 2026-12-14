@@ -194,10 +194,16 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
 - **Policy pages for PayMongo** (PayMongo asked for Privacy Policy, Terms and Conditions, Return/Refund/Cancellation Policy,
   Recurring Payments Clause, Pricing in PHP, nature of business): public pages `/pricing`, `/terms`, `/privacy`, `/refunds`,
   made on the server by `src/legal.js` from Site settings (site name, packages and prices, payment methods, and the new
-  **Business details**: `bizName`, `bizEmail`, `bizPhone`, `bizAddress`, shown in "Contact us"). Linked at the bottom of the home,
+  **Business details**: `bizName`, `bizPhone`, `bizAddress`, shown in "Contact us"). Linked at the bottom of the home,
   student and quiz master pages and in Buy credits. Privacy follows the Data Privacy Act of 2012 and names the AI services and
   PayMongo. The texts are a plain-language draft, not legal advice; the owner should have them checked. Refunds themselves are made
   in the PayMongo dashboard, then the credits are removed in Accounts.
+- **Contact us form, no email on the site** (owner, Dec 2026: "I don't want my email to be exposed online"): public `/contact` page
+  (name, email to reply to, subject, message; filled in for signed-in users) instead of a mailto link; the policy pages say "send us a
+  message through our Contact us page". `POST /api/contact` (`src/routes/contact.js`): at most 5 per hour from one address, a hidden
+  field drops robot messages. Saved in `contact_messages`; admins read them in the **Messages** tab (badge, "Needs your attention"),
+  with Reply by email (opens their own email app), Copy email, Mark as done, Delete. The site sends no emails. The old `bizEmail`
+  setting was removed (and its saved value deleted at start-up).
 - **Student guide PDF** (owner asked, Dec 2026: walk takers through signing up, joining a course, taking a quiz and getting a grade,
   in the site's look, "as if talking to a grade schooler"): 11 A4 pages, maroon cover, numbered steps with real screenshots (yellow box =
   where to click), Safe Exam Browser (install, test, open, quit; added when the owner noticed it was missing), ALAC explained,

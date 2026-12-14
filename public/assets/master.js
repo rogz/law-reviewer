@@ -94,6 +94,7 @@
     if (c.unverified) attn.push(`<li><span class="tag">Verify</span><span>${plural(c.unverified, 'rubric')} approved in bulk and not verified yet (already used in quizzes). <a href="#bank" data-verify-later>Check them in the question bank</a></span></li>`);
     if (c.unapproved) attn.push(`<li><span class="tag">Rubrics</span><span>${plural(c.unapproved, 'question')} without an approved rubric (not drawn in quizzes). <a href="#bank">Open the question bank</a></span></li>`);
     if (c.quizzesAll > c.quizzes) attn.push(`<li><span class="tag">Draft</span><span>${plural(c.quizzesAll - c.quizzes, 'quiz', 'quizzes')} not published yet. <a href="#quizzes">Open quizzes</a></span></li>`);
+    if (c.messages) attn.unshift(`<li><span class="tag">Messages</span><span>${plural(c.messages, 'new message')} from the Contact us page. <a href="#messages">Read them</a></span></li>`);
     if (st && st.database.warn) attn.unshift(`<li><span class="tag bad">Storage</span><span>The database is ${st.database.pct}% full. <a href="#settings">See what uses the space</a></span></li>`);
     if (st && st.disk && st.disk.warn) attn.unshift(`<li><span class="tag bad">Disk</span><span>The server's disk is ${st.disk.pct}% full. Ask whoever looks after the server to free some space.</span></li>`);
     const attention = `<div class="box"><div class="hd"><h3>Needs your attention</h3></div><div class="bd">
@@ -973,11 +974,10 @@
       <div class="field"><label for="sBuy">How to buy (shown to students)</label><textarea id="sBuy" rows="4" maxlength="600" placeholder="e.g. Send ₱20 per credit or ₱100 per day pass to GCash 09XX XXX XXXX, then message the reference number to …">${esc(s.buyInfo || '')}</textarea></div>
       <h3 class="settings-h" style="margin-top:18px">Business details (policy pages)</h3>
       <div class="hint" style="margin-bottom:8px">Shown on the public <a href="/pricing" target="_blank">Pricing</a>, <a href="/terms" target="_blank">Terms</a>, <a href="/privacy" target="_blank">Privacy</a>
-        and <a href="/refunds" target="_blank">Refund</a> pages, linked at the bottom of every page. PayMongo checks these pages before approving online payments.</div>
-      ${!s.bizEmail ? '<div class="note warn" style="margin-bottom:8px">Add at least a contact email: the Privacy and Refund pages tell students to write to it.</div>' : ''}
+        and <a href="/refunds" target="_blank">Refund</a> pages, linked at the bottom of every page. PayMongo checks these pages before approving online payments.
+        Your email is not shown: people write to you through the <a href="/contact" target="_blank">Contact us</a> form, and their messages appear in <a href="#messages">Messages</a>.</div>
       <div class="field"><label for="sBizName">Business name</label><input type="text" id="sBizName" maxlength="120" value="${esc(s.bizName || '')}" placeholder="e.g. your registered business name (DTI/SEC)"></div>
       <div class="row" style="gap:12px">
-        <div class="field" style="flex:1;min-width:200px"><label for="sBizEmail">Contact email</label><input type="email" id="sBizEmail" maxlength="120" value="${esc(s.bizEmail || '')}"></div>
         <div class="field" style="flex:1;min-width:160px"><label for="sBizPhone">Phone (optional)</label><input type="text" id="sBizPhone" maxlength="60" value="${esc(s.bizPhone || '')}"></div></div>
       <div class="field"><label for="sBizAddress">Business address</label><textarea id="sBizAddress" rows="2" maxlength="400">${esc(s.bizAddress || '')}</textarea></div>
       <h3 class="settings-h" style="margin-top:18px">Buying credits online (PayMongo)</h3>
@@ -1022,7 +1022,7 @@
       if (bad) { toast(`"${bad.name}": give it credits or day passes, and a price of at least ₱20.`, true); return; }
       try {
         await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked, requireCredits: $('#sCredits').checked, buyInfo: $('#sBuy').value, sebStrict: $('#sSebStrict').checked,
-          creditQuestions: $('#sCrQ').value, creditMinutes: $('#sCrM').value, storageLimitMb: $('#sStLim').value, bizName: $('#sBizName').value, bizEmail: $('#sBizEmail').value, bizPhone: $('#sBizPhone').value, bizAddress: $('#sBizAddress').value, payOnline: $('#sPay').checked, packages, payMethods: $$('[data-pm]:checked').map((x) => x.dataset.pm) });
+          creditQuestions: $('#sCrQ').value, creditMinutes: $('#sCrM').value, storageLimitMb: $('#sStLim').value, bizName: $('#sBizName').value, bizPhone: $('#sBizPhone').value, bizAddress: $('#sBizAddress').value, payOnline: $('#sPay').checked, packages, payMethods: $$('[data-pm]:checked').map((x) => x.dataset.pm) });
         toast('Saved');
       } catch (e) { toast(e.message, true); }
     };
@@ -1030,11 +1030,36 @@
 
   // ───────── Navigation ─────────
 
-  const TABS = { home: showHome, courses: showCourses, bank: showBank, quizzes: showQuizzes, results: showResults, review: showReview, ai: showAi, users: showUsers, settings: showSettings };
+  // ───────── Messages from the Contact us page (admins) ─────────
+
+  async function showMessages() {
+    const list = (await api('/master/messages')).messages;
+    const open = list.filter((x) => !x.done).length;
+    const card = (x) => `<article class="msg${x.done ? ' done' : ''}">
+      <div class="msg-hd"><div><b>${esc(x.subject)}</b><div class="small muted">From <b>${esc(x.name)}</b> · ${esc(x.email)}${x.hasAccount ? ` · has an account${x.role && x.role !== 'student' ? ' (' + esc(x.role) + ')' : ''}` : ''} · ${esc(fmtDate(x.createdAt))}</div></div>
+        ${x.done ? '<span class="tag grey">Done</span>' : '<span class="tag">New</span>'}</div>
+      <div class="pre msg-body">${esc(x.message)}</div>
+      <div class="row" style="gap:8px">
+        <a class="btn small" href="mailto:${encodeURIComponent(x.email)}?subject=${encodeURIComponent('Re: ' + x.subject)}">Reply by email</a>
+        <button class="btn small ghost" data-copy="${esc(x.email)}">Copy email</button>
+        <button class="btn small ghost" data-done="${x.id}" data-v="${x.done ? 0 : 1}">${x.done ? 'Mark as new' : 'Mark as done'}</button>
+        <button class="btn small ghost" data-del="${x.id}">Delete</button></div></article>`;
+    main().innerHTML = `<div class="panel"><div class="hd"><h2>Messages</h2><span class="small muted">Sent from the public <a href="/contact" target="_blank">Contact us</a> page. Your email is not shown there; you answer from your own email.</span></div>
+      <div class="bd">${list.length ? `<p class="small muted" style="margin-top:0">${open ? `<b>${open}</b> new` : 'No new messages'} · ${list.length} in all</p>${list.map(card).join('')}`
+        : '<div class="empty">No messages yet. When someone uses the Contact us form, it shows here.</div>'}</div></div>`;
+    $$('[data-copy]').forEach((b) => { b.onclick = () => copyText(b.dataset.copy); });
+    $$('[data-done]').forEach((b) => { b.onclick = async () => {
+      try { await api('/master/messages/' + b.dataset.done, { done: b.dataset.v === '1' }); showMessages(); badges(); } catch (e) { toast(e.message, true); } }; });
+    $$('[data-del]').forEach((b) => { b.onclick = async () => {
+      if (!(await confirmBox('Delete message', 'Delete this message? This cannot be undone.', 'Delete', true))) return;
+      try { await api('/master/messages/' + b.dataset.del + '/delete', {}); showMessages(); badges(); } catch (e) { toast(e.message, true); } }; });
+  }
+
+  const TABS = { home: showHome, courses: showCourses, bank: showBank, quizzes: showQuizzes, results: showResults, review: showReview, ai: showAi, users: showUsers, messages: showMessages, settings: showSettings };
 
   async function route() {
     let tab = (location.hash || '#home').slice(1);
-    if (!TABS[tab] || ((tab === 'users' || tab === 'settings') && ME.role !== 'admin')) tab = 'home';
+    if (!TABS[tab] || ((tab === 'users' || tab === 'settings' || tab === 'messages') && ME.role !== 'admin')) tab = 'home';
     $$('#side a[data-tab]').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
     try { await TABS[tab](); } catch (e) { main().innerHTML = `<div class="note bad">${esc(e.message)}</div>`; }
     badges();
@@ -1044,7 +1069,7 @@
     try {
       const c = (await api('/master/overview')).counts;
       const set = (id, n) => { $(id).hidden = !n; $(id).textContent = n; };
-      set('#bReview', c.review + c.failed); set('#bUnapproved', c.unapproved); set('#bRequests', c.requests);
+      set('#bReview', c.review + c.failed); set('#bUnapproved', c.unapproved); set('#bRequests', c.requests); if ($('#bMessages')) set('#bMessages', c.messages);
     } catch (e) { /* not important */ }
   }
 

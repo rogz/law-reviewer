@@ -52,7 +52,9 @@ router.get('/overview', async (req, res) => {
       (SELECT count(*)::int FROM attempts WHERE status = 'SUBMITTED' AND submitted_at > now() - interval '7 days') AS "handedInWeek",
       (SELECT round(avg(score_pct), 1) FROM attempts WHERE status = 'SUBMITTED' AND pending = 0 AND score_pct IS NOT NULL AND submitted_at > now() - interval '30 days') AS "avgScore",
       (SELECT count(*)::int FROM join_requests WHERE status = 'pending') AS requests,
-      (SELECT count(*)::int FROM attempts WHERE status = 'IN_PROGRESS') AS "takingNow"`);
+      (SELECT count(*)::int FROM attempts WHERE status = 'IN_PROGRESS') AS "takingNow",
+      (SELECT count(*)::int FROM contact_messages WHERE NOT done) AS messages`);
+  if (req.user.role !== 'admin') n.messages = 0;
   if (n.avgScore !== null) n.avgScore = Number(n.avgScore);
   // Quizzes handed in per day, last 14 days (site time zone)
   const tz = process.env.TIME_ZONE || 'Asia/Manila';
@@ -780,6 +782,27 @@ router.post('/users/:id/credits', adminOnly, async (req, res) => {
 });
 
 // Storage: database size (and its biggest parts), server disk, growth
+// ───────── Messages from the Contact us page (admins) ─────────
+
+router.get('/messages', adminOnly, async (req, res) => {
+  const rows = await db.many(`SELECT m.*, u.role AS user_role FROM contact_messages m LEFT JOIN users u ON u.id = m.user_id
+    ORDER BY m.done, m.created_at DESC LIMIT 500`);
+  res.json({ ok: true, messages: rows.map((m) => ({ id: m.id, name: m.name, email: m.email, subject: m.subject, message: m.message, done: m.done,
+    createdAt: m.created_at, hasAccount: !!m.user_id, role: m.user_role || null })) });
+});
+
+router.post('/messages/:id', adminOnly, async (req, res) => {
+  await need('SELECT id FROM contact_messages WHERE id = $1', req.params.id, 'Message');
+  await db.query('UPDATE contact_messages SET done = $2 WHERE id = $1', [req.params.id, bool((req.body || {}).done, true)]);
+  res.json({ ok: true });
+});
+
+router.post('/messages/:id/delete', adminOnly, async (req, res) => {
+  await need('SELECT id FROM contact_messages WHERE id = $1', req.params.id, 'Message');
+  await db.query('DELETE FROM contact_messages WHERE id = $1', [req.params.id]);
+  res.json({ ok: true });
+});
+
 router.get('/storage', adminOnly, async (req, res) => {
   res.json({ ok: true, ...(await storage.usage()) });
 });
@@ -787,7 +810,7 @@ router.get('/storage', adminOnly, async (req, res) => {
 router.get('/settings', adminOnly, async (req, res) => {
   const s = await getSettings();
   res.json({ ok: true, settings: { siteName: s.siteName, studentSignup: s.studentSignup, requireCredits: s.requireCredits, buyInfo: s.buyInfo, sebStrict: s.sebStrict,
-    creditQuestions: s.creditQuestions, creditMinutes: s.creditMinutes, storageLimitMb: s.storageLimitMb, bizName: s.bizName, bizEmail: s.bizEmail, bizPhone: s.bizPhone, bizAddress: s.bizAddress, payOnline: !!s.payOnline, packages: payments.cleanPackages(s.packages), payMethods: s.payMethods } });
+    creditQuestions: s.creditQuestions, creditMinutes: s.creditMinutes, storageLimitMb: s.storageLimitMb, bizName: s.bizName, bizPhone: s.bizPhone, bizAddress: s.bizAddress, payOnline: !!s.payOnline, packages: payments.cleanPackages(s.packages), payMethods: s.payMethods } });
 });
 
 router.post('/settings', adminOnly, async (req, res) => {
@@ -798,10 +821,6 @@ router.post('/settings', adminOnly, async (req, res) => {
   if (b.creditMinutes !== undefined) patch.creditMinutes = int(b.creditMinutes, 60, 0, 1440);
   if (b.storageLimitMb !== undefined) patch.storageLimitMb = int(b.storageLimitMb, 512, 0, 1048576);
   if (b.bizName !== undefined) patch.bizName = str(b.bizName, 120);
-  if (b.bizEmail !== undefined) {
-    patch.bizEmail = str(b.bizEmail, 120);
-    if (patch.bizEmail && !emailOk(patch.bizEmail)) throw fail(400, 'EMAIL', 'The contact email does not look right.');
-  }
   if (b.bizPhone !== undefined) patch.bizPhone = str(b.bizPhone, 60);
   if (b.bizAddress !== undefined) patch.bizAddress = str(b.bizAddress, 400);
   // online payment: only changed when the page sends it

@@ -55,6 +55,7 @@ function createApp() {
     if (level) seb.rememberLevel(req, res, quizId, level);
     res.json({ ok: true, level });
   });
+  api.use('/contact', require('./src/routes/contact'));
   api.use('/auth', require('./src/routes/auth'));
   api.use('/student', require('./src/routes/student'));
   api.use('/master', require('./src/routes/master'));
@@ -106,8 +107,8 @@ function createApp() {
   app.get('/result', page('result.html'));
   // Public policy pages (PayMongo asks for them): business details and prices come from Site settings
   for (const [route] of legal.PAGES) {
-    app.get(route, async (req, res, next) => {
-      try { res.set('Cache-Control', 'no-cache').type('html').send(await legal.render(route.slice(1))); } catch (e) { next(e); }
+    app.get(route, auth.loadUser, async (req, res, next) => {
+      try { res.set('Cache-Control', 'no-cache').type('html').send(await legal.render(route.slice(1), req.user)); } catch (e) { next(e); }
     });
   }
   app.use(express.static(pub, { index: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
