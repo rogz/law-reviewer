@@ -976,8 +976,9 @@
         <li>Make a <b>new Gmail account just for the site</b> (for example lawreviewer.site@gmail.com). Students see this address on the emails, so don't use your personal one.</li>
         <li>Signed in to that account, open <b>myaccount.google.com</b> → <b>Security</b> and turn on <b>2-Step Verification</b>.</li>
         <li>Then open <b>myaccount.google.com/apppasswords</b>, type a name such as <i>Law Reviewer</i> and press <b>Create</b>. Copy the 16-letter password it shows. Never share it in chat or email.</li>
-        <li>On the server, open <b>~/law-reviewer/.env</b> and add two lines: <code>SMTP_USER=</code> followed by the Gmail address, and <code>SMTP_PASS=</code> followed by the 16 letters.</li>
-        <li>Restart the site (or push any update), reload this page and press <b>Send me a test email</b>. When it arrives, tick the box above and press <b>Save</b>.</li></ol>
+        <li>On GitHub, open the site's repository → <b>Settings</b> → <b>Secrets and variables</b> → <b>Actions</b> → <b>New repository secret</b>. Add two secrets:
+          <b>SMTP_USER</b> = the Gmail address, and <b>SMTP_PASS</b> = the 16 letters. (Or, on the server, add the same two lines to <b>~/law-reviewer/.env</b>.)</li>
+        <li>Run the next update (any change, or <b>Actions</b> → <b>Test and deploy</b> → <b>Run workflow</b>): it saves them on the server. Then reload this page and press <b>Send me a test email</b>. When it arrives, tick the box above and press <b>Save</b>.</li></ol>
         <div class="hint">Gmail sends up to about 500 emails a day, plenty for sign-ups.</div></details>
       <h3 class="settings-h" style="margin-top:18px">Credits and passes</h3>
       <label class="check"><input type="checkbox" id="sCredits"${s.requireCredits ? ' checked' : ''}> Students need a credit or a pass to take a quiz</label>
