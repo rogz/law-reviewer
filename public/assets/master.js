@@ -889,10 +889,10 @@
     main().innerHTML = `<div class="panel"><div class="hd"><h2>Accounts</h2><button class="btn primary" id="uAdd">+ Add account</button></div>
       ${r.requireCredits ? '' : '<div class="note info" style="margin-bottom:10px">Credits are turned off in Site settings: every student can take quizzes for free.</div>'}
       <div class="tablewrap"><table class="list"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Credits</th><th>Tries</th><th></th></tr></thead><tbody>
-      ${r.users.map((u) => `<tr${u.disabled ? ' style="opacity:.55"' : ''}><td><div class="user-cell">${App.avatarHtml(u, 30)}<div><b>${esc(u.name)}</b>${u.disabled ? ' <span class="tag grey">Off</span>' : ''}${u.owner ? ' <span class="tag">Main admin</span>' : ''}${u.id === r.me ? ' <span class="tag">You</span>' : ''}${u.nickname ? `<div class="small muted">“${esc(u.nickname)}”</div>` : ''}</div></div></td>
+      ${r.users.map((u) => `<tr${u.disabled ? ' style="opacity:.55"' : ''}><td><div class="user-cell">${App.avatarHtml(u, 30)}<div><b>${esc(u.name)}</b>${u.disabled ? ' <span class="tag grey">Off</span>' : ''}${u.owner ? ' <span class="tag">Main admin</span>' : ''}${u.id === r.me ? ' <span class="tag">You</span>' : ''}${u.emailVerified === false ? ' <span class="tag warn">Email not verified</span>' : ''}${u.nickname ? `<div class="small muted">“${esc(u.nickname)}”</div>` : ''}</div></div></td>
         <td>${esc(u.email)}</td><td>${locked(u) ? role[u.role] : roleSelect(u)}</td><td class="nowrap">${wallet(u)}</td><td class="num">${u.attempts}</td>
         <td class="nowrap">${u.role === 'student' ? `<button class="btn small" data-credits="${u.id}">Credits &amp; passes</button> ` : ''}${locked(u) ? '' : `<button class="btn small" data-act="reset" data-u="${u.id}">Reset password</button>
-          <button class="btn small${u.disabled ? '' : ' danger'}" data-act="${u.disabled ? 'enable' : 'disable'}" data-u="${u.id}">${u.disabled ? 'Turn on' : 'Turn off'}</button>`}${!locked(u) && u.avatarUrl ? ` <button class="btn small" data-act="removePhoto" data-u="${u.id}">Remove photo</button>` : ''}</td></tr>`).join('')}
+          <button class="btn small${u.disabled ? '' : ' danger'}" data-act="${u.disabled ? 'enable' : 'disable'}" data-u="${u.id}">${u.disabled ? 'Turn on' : 'Turn off'}</button>`}${!locked(u) && u.avatarUrl ? ` <button class="btn small" data-act="removePhoto" data-u="${u.id}">Remove photo</button>` : ''}${u.emailVerified === false ? ` <button class="btn small" data-act="verify" data-u="${u.id}" title="Use this if the email never arrived and you know the address is right">Mark email verified</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div></div>`;
     $$('[data-act]').forEach((b) => { b.onclick = async () => {
       const x = await api('/master/users/' + b.dataset.u, { action: b.dataset.act });
@@ -949,7 +949,8 @@
   }
 
   async function showSettings() {
-    const [s, pay, st] = await Promise.all([api('/master/settings').then((r) => r.settings), api('/master/payments'), api('/master/storage').catch(() => null)]);
+    const [sr, pay, st] = await Promise.all([api('/master/settings'), api('/master/payments'), api('/master/storage').catch(() => null)]);
+    const s = sr.settings, mail = sr.mail || {};
     const peso = (n) => '₱' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
     const modeNote = {
       none: '<div class="note warn">Not connected yet. Put your PayMongo <b>secret key</b> on the server (see the steps below), then come back here.</div>',
@@ -964,6 +965,20 @@
     main().innerHTML = `<div class="panel"><div class="hd"><h2>Site settings</h2></div><div class="bd" style="max-width:560px">
       <div class="field"><label for="sName">Site name</label><input type="text" id="sName" value="${esc(s.siteName)}"></div>
       <label class="check"><input type="checkbox" id="sSignup"${s.studentSignup ? ' checked' : ''}> Students can create their own accounts</label>
+      <h3 class="settings-h" style="margin-top:18px">Email verification</h3>
+      ${mail.configured ? `<div class="note ok">Emails are set up. They are sent from <b>${esc(mail.from)}</b>.</div>`
+        : '<div class="note warn">Emails are not set up yet. Follow <b>How to set up emails</b> below, then come back here.</div>'}
+      <label class="check"><input type="checkbox" id="sVerify"${s.verifyEmail ? ' checked' : ''}${mail.configured ? '' : ' disabled'}> New accounts must verify their email before they can sign in</label>
+      <div class="hint">After signing up, students get an email with a <b>Verify my email</b> button (it works for 24 hours). Accounts made before, and accounts you add in Accounts, count as verified.
+        If someone's email never arrives, use <b>Mark email verified</b> in Accounts.</div>
+      ${mail.configured ? '<button type="button" class="btn small" id="sMailTest" style="margin-top:8px">Send me a test email</button>' : ''}
+      <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">How to set up emails (Gmail)</summary><ol class="small" style="margin:8px 0 0;padding-left:20px">
+        <li>Make a <b>new Gmail account just for the site</b> (for example lawreviewer.site@gmail.com). Students see this address on the emails, so don't use your personal one.</li>
+        <li>Signed in to that account, open <b>myaccount.google.com</b> → <b>Security</b> and turn on <b>2-Step Verification</b>.</li>
+        <li>Then open <b>myaccount.google.com/apppasswords</b>, type a name such as <i>Law Reviewer</i> and press <b>Create</b>. Copy the 16-letter password it shows. Never share it in chat or email.</li>
+        <li>On the server, open <b>~/law-reviewer/.env</b> and add two lines: <code>SMTP_USER=</code> followed by the Gmail address, and <code>SMTP_PASS=</code> followed by the 16 letters.</li>
+        <li>Restart the site (or push any update), reload this page and press <b>Send me a test email</b>. When it arrives, tick the box above and press <b>Save</b>.</li></ol>
+        <div class="hint">Gmail sends up to about 500 emails a day, plenty for sign-ups.</div></details>
       <h3 class="settings-h" style="margin-top:18px">Credits and passes</h3>
       <label class="check"><input type="checkbox" id="sCredits"${s.requireCredits ? ' checked' : ''}> Students need a credit or a pass to take a quiz</label>
       <div class="hint" style="margin-bottom:10px">A pass = unlimited quizzes of any size for its days in a row: a day pass (24 hours), or longer, like a 3-day or 7-day pass. You add credits and passes in Accounts after the student pays you, or students buy them online. Quiz masters and admins never need them.</div>
@@ -1022,10 +1037,16 @@
       const bad = packages.find((p) => Number(p.price) < 20 || (!Number(p.credits) && !Number(p.dayPasses)));
       if (bad) { toast(`"${bad.name}": give it credits or passes, and a price of at least ₱20.`, true); return; }
       try {
-        await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked, requireCredits: $('#sCredits').checked, buyInfo: $('#sBuy').value, sebStrict: $('#sSebStrict').checked,
+        await api('/master/settings', { siteName: $('#sName').value, studentSignup: $('#sSignup').checked, requireCredits: $('#sCredits').checked, buyInfo: $('#sBuy').value, sebStrict: $('#sSebStrict').checked, verifyEmail: $('#sVerify').checked,
           creditQuestions: $('#sCrQ').value, creditMinutes: $('#sCrM').value, storageLimitMb: $('#sStLim').value, bizName: $('#sBizName').value, bizPhone: $('#sBizPhone').value, bizAddress: $('#sBizAddress').value, payOnline: $('#sPay').checked, packages, payMethods: $$('[data-pm]:checked').map((x) => x.dataset.pm) });
         toast('Saved');
       } catch (e) { toast(e.message, true); }
+    };
+    if ($('#sMailTest')) $('#sMailTest').onclick = async () => {
+      const b = $('#sMailTest'); b.disabled = true; b.textContent = 'Sending…';
+      try { const x = await api('/master/mail-test', {}); toast('Test email sent to ' + x.to + '. Check your inbox (and spam folder).'); }
+      catch (e) { toast(e.message, true); }
+      b.disabled = false; b.textContent = 'Send me a test email';
     };
   }
 

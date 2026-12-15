@@ -2,7 +2,7 @@
 // Run with: npm test   (TEST_DATABASE_URL=postgres://… to use a real, empty PostgreSQL database)
 process.env.ADMIN_EMAIL = 'admin@test.local';
 process.env.ADMIN_PASSWORD = 'admin-pass-1';
-['GEMINI_API_KEY', 'NVIDIA_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY'].forEach((k) => { delete process.env[k]; });
+['GEMINI_API_KEY', 'NVIDIA_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FAKE'].forEach((k) => { delete process.env[k]; });
 const db = require('../src/db');
 const payments = require('../src/payments');
 const ai = require('../src/ai');
@@ -386,6 +386,59 @@ function client(base) {
       ok(/no recurring/i.test(html.terms) && /no subscriptions/i.test(html.refunds), 'Terms and Refunds: no recurring payments');
       ok(html.refunds.includes('within <b>7 days</b>') && html.privacy.includes('Data Privacy Act of 2012'), 'Refunds: 7 days for unused purchases; Privacy: Data Privacy Act');
       ok((await (await fetch(BASE + '/')).text()).includes('href="/privacy"'), 'home page links to the policy pages');
+    }
+
+    // ── Email verification for new accounts ──
+    {
+      const mailer = require('../src/mailer');
+      const base = { siteName: 'Law Reviewer', studentSignup: true, requireCredits: true, buyInfo: '' };
+      ok((await admin('/master/settings')).mail.configured === false, 'Site settings: emails not set up yet');
+      ok((await admin('/master/settings', { ...base, verifyEmail: true })).code === 'NO_MAIL', 'verification cannot be turned on before emails are set up');
+      process.env.MAIL_FAKE = '1';
+      ok((await admin('/master/mail-test', {})).to === 'admin@test.local' && mailer.outbox.pop().to === 'admin@test.local', 'Send me a test email goes to the admin');
+      ok((await admin('/master/settings', { ...base, verifyEmail: true })).ok && (await admin('/master/settings')).settings.verifyEmail, 'verification turned on');
+      const fay = client(BASE);
+      const reg = await fay('/auth/register', { name: 'Fay Verify', email: 'Fay@Test.local', password: 'fay-pass-123', joinCode });
+      ok(reg.ok && reg.verify && reg.email === 'fay@test.local' && !(await fay('/auth/me')).user, 'sign-up: "check your email", not signed in yet');
+      const mail1 = mailer.outbox.pop();
+      const link = /https?:\/\/[^\s]+\/verify\?t=[\w-]+/.exec(mail1.text)[0];
+      ok(mail1.to === 'fay@test.local' && mail1.subject.includes('Verify your email') && mail1.html.includes('Verify my email'), 'the email has a Verify my email button');
+      const lg = await fay('/auth/login', { email: 'fay@test.local', password: 'fay-pass-123' });
+      ok(lg.code === 'NOT_VERIFIED' && lg.error.includes('fay@test.local'), 'signing in before verifying is refused, with a plain message');
+      ok((await fay('/auth/login', { email: 'fay@test.local', password: 'wrong-pass' })).code === 'WRONG', 'a wrong password still says wrong password');
+      ok((await fay('/auth/resend-verify', { email: 'fay@test.local' })).ok && mailer.outbox.length === 1, 'Send the email again');
+      ok((await fay('/auth/resend-verify', { email: 'nobody@test.local' })).ok && mailer.outbox.length === 1, 'resending for an unknown email says ok and sends nothing');
+      const mail2 = mailer.outbox.pop();
+      await fay('/auth/resend-verify', { email: 'fay@test.local' });
+      ok((await fay('/auth/resend-verify', { email: 'fay@test.local' })).code === 'TOO_MANY', 'at most 3 emails an hour per account');
+      mailer.outbox.length = 0;
+      const bad = await fetch(BASE + '/verify?t=nonsense', { redirect: 'manual' });
+      ok(bad.status === 400 && (await bad.text()).includes('does not work any more'), 'a wrong link shows a plain page');
+      const path = new URL(link).pathname + new URL(link).search;
+      const good = await fetch(BASE + path, { redirect: 'manual' });
+      ok(good.status === 302 && good.headers.get('location') === '/student?verified=1' && (good.headers.getSetCookie() || []).length > 0, 'the link verifies the email and signs the student in');
+      ok((await fetch(BASE + path, { redirect: 'manual' })).status === 400, 'a link works only once');
+      ok(!(await fetch(BASE + new URL(/https?:\/\/[^\s]+\/verify\?t=[\w-]+/.exec(mail2.text)[0]).search.replace(/^/, '/verify'), { redirect: 'manual' })).headers.get('location'), 'the other links stop working once verified');
+      const lg2 = await fay('/auth/login', { email: 'fay@test.local', password: 'fay-pass-123' });
+      ok(lg2.ok && lg2.user.email === 'fay@test.local', 'after verifying, signing in works');
+      ok((await fay('/student/home')).courses.length === 1, 'the join code typed at sign-up was kept');
+      ok((await client(BASE)('/auth/register', { name: 'Fay Again', email: 'fay@test.local', password: 'another-pass-1' })).code === 'EXISTS', 'a verified email cannot sign up again');
+      // signing up twice before verifying, and the admin marking it verified
+      const gus = client(BASE);
+      await gus('/auth/register', { name: 'Gus', email: 'gus@test.local', password: 'gus-pass-123' });
+      const again = await gus('/auth/register', { name: 'Gus Two', email: 'gus@test.local', password: 'gus-pass-456' });
+      ok(again.ok && again.verify && mailer.outbox.length === 2, 'signing up again before verifying sends a new email');
+      mailer.outbox.length = 0;
+      const gu = (await admin('/master/users')).users.find((u) => u.email === 'gus@test.local');
+      ok(gu.emailVerified === false && gu.name === 'Gus Two', 'Accounts shows "Email not verified"');
+      ok((await admin('/master/users/' + gu.id, { action: 'verify' })).ok && (await gus('/auth/login', { email: 'gus@test.local', password: 'gus-pass-456' })).ok, 'the admin marks it verified, then the student can sign in');
+      ok((await admin('/master/users')).users.filter((u) => u.emailVerified === false).length === 0, 'older and admin-made accounts count as verified');
+      // turned off: sign-up signs in right away again
+      await admin('/master/settings', { ...base, verifyEmail: false });
+      const hal = client(BASE);
+      const r3 = await hal('/auth/register', { name: 'Hal', email: 'hal@test.local', password: 'hal-pass-123' });
+      ok(r3.ok && r3.user && !r3.verify && mailer.outbox.length === 0, 'verification off: sign-up works as before, no email');
+      delete process.env.MAIL_FAKE;
     }
 
     // ── Multi-day passes ──

@@ -207,6 +207,15 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   shows "3 days in a row (72 hours)".
   The owner's existing choices named "2-Day Pass", "7-Day Pass + 2 Free Credits"… had been saved as N separate day passes; at the
   first start after this change they become 1 pass of N days (`payments.upgradeDayPassPackages`, once, flag `passesUpgraded`).
+- **Email verification for new accounts** (owner asked, Dec 2026; chose **Gmail** over Resend): emails go through a Gmail account made
+  for the site with an app password, set only in the server's `.env` (`SMTP_USER`, `SMTP_PASS`; optional `SMTP_HOST`, `SMTP_PORT`,
+  `MAIL_FROM_NAME`). `src/mailer.js` (nodemailer; `MAIL_FAKE=1` keeps emails in memory for tests). Site settings → Email verification:
+  status, **Send me a test email** (`POST /master/mail-test`), the switch `verifyEmail` (refused until emails are set up) and Gmail steps.
+  When on, `POST /auth/register` makes the account with `email_verified = false`, emails a **Verify my email** link (`/verify?t=…`,
+  24 hours, one use, token stored hashed in `email_tokens`) and signs nobody in; sign-in says "verify your email first" with **Send the
+  email again** (`POST /auth/resend-verify`, 3 emails an hour per account). The link verifies, signs in and opens `/student?verified=1`.
+  Signing up again before verifying updates the details and sends a new link. Accounts made before, and by admins, count as verified;
+  Accounts shows "Email not verified" and **Mark email verified**. The Privacy Policy lists Google (Gmail).
 - **Contact us form, no email on the site** (owner, Dec 2026: "I don't want my email to be exposed online"): public `/contact` page
   (name, email to reply to, subject, message; filled in for signed-in users) instead of a mailto link; the policy pages say "send us a
   message through our Contact us page". `POST /api/contact` (`src/routes/contact.js`): at most 5 per hour from one address, a hidden

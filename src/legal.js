@@ -156,6 +156,7 @@ This policy explains what we collect, why, and your rights.</p>
 <ul><li><b>Your quiz master(s)</b> and the site's administrators: your name, email, answers and results in their courses.</li>
 <li><b>AI grading services</b> (such as Google Gemini, NVIDIA, Groq or OpenRouter): the question, the guided answer and <b>your answer text</b> are sent to grade it. Your name and email are not sent.</li>
 <li><b>PayMongo:</b> to process your payment.</li>
+<li><b>Google (Gmail):</b> your name and email address, to send you account emails such as the link to verify your email.</li>
 <li><b>Hosting providers:</b> the servers and database that store the site's data.</li></ul>
 <p>We share data only for these purposes, or when the law requires it.</p>
 <h2>4. How long we keep it</h2>

@@ -10,6 +10,7 @@ const payments = require('../payments');
 const { getSettings, saveSettings } = require('../settings');
 const credits = require('../credits');
 const storage = require('../storage');
+const mailer = require('../mailer');
 const { fail, str, int, bool, isUuid, randomCode, parseCsv, toCsv, emailOk, parseImage } = require('../util');
 
 const router = express.Router();
@@ -715,7 +716,7 @@ router.post('/ai/retry-failed', async (req, res) => {
 // ───────── Users (admin) ─────────
 
 router.get('/users', adminOnly, async (req, res) => {
-  const rows = await db.many(`SELECT u.id, u.name, u.nickname, u.avatar_at, u.email, u.role, u.student_no, u.school, u.disabled, u.created_at,
+  const rows = await db.many(`SELECT u.id, u.name, u.nickname, u.avatar_at, u.email, u.role, u.student_no, u.school, u.disabled, u.created_at, u.email_verified AS "emailVerified",
       u.credits, u.day_passes AS "dayPasses", u.long_passes AS "longPasses", CASE WHEN u.pass_until > now() THEN u.pass_until END AS "passUntil",
       (SELECT count(*)::int FROM attempts a WHERE a.user_id = u.id) AS attempts FROM users u ORDER BY u.role, u.name`);
   const s = await getSettings();
@@ -754,6 +755,11 @@ router.post('/users/:id', adminOnly, async (req, res) => {
   if (b.action === 'disable' || b.action === 'enable') {
     await db.query('UPDATE users SET disabled = $2 WHERE id = $1', [u.id, b.action === 'disable']);
     if (b.action === 'disable') await db.query('DELETE FROM sessions WHERE user_id = $1', [u.id]);
+    return res.json({ ok: true });
+  }
+  if (b.action === 'verify') { // the email never arrived: the admin vouches for it
+    await db.query('UPDATE users SET email_verified = true WHERE id = $1', [u.id]);
+    await db.query('DELETE FROM email_tokens WHERE user_id = $1', [u.id]);
     return res.json({ ok: true });
   }
   if (b.action === 'role' && ROLES.includes(b.role)) {
@@ -810,7 +816,8 @@ router.get('/storage', adminOnly, async (req, res) => {
 router.get('/settings', adminOnly, async (req, res) => {
   const s = await getSettings();
   res.json({ ok: true, settings: { siteName: s.siteName, studentSignup: s.studentSignup, requireCredits: s.requireCredits, buyInfo: s.buyInfo, sebStrict: s.sebStrict,
-    creditQuestions: s.creditQuestions, creditMinutes: s.creditMinutes, storageLimitMb: s.storageLimitMb, bizName: s.bizName, bizPhone: s.bizPhone, bizAddress: s.bizAddress, payOnline: !!s.payOnline, packages: payments.cleanPackages(s.packages), payMethods: s.payMethods } });
+    creditQuestions: s.creditQuestions, creditMinutes: s.creditMinutes, storageLimitMb: s.storageLimitMb, bizName: s.bizName, bizPhone: s.bizPhone, bizAddress: s.bizAddress, payOnline: !!s.payOnline, packages: payments.cleanPackages(s.packages), payMethods: s.payMethods, verifyEmail: !!s.verifyEmail },
+    mail: { configured: mailer.configured(), from: mailer.fromAddress() } });
 });
 
 router.post('/settings', adminOnly, async (req, res) => {
@@ -825,11 +832,26 @@ router.post('/settings', adminOnly, async (req, res) => {
   if (b.bizAddress !== undefined) patch.bizAddress = str(b.bizAddress, 400);
   // online payment: only changed when the page sends it
   if (b.payOnline !== undefined) patch.payOnline = bool(b.payOnline, false);
+  if (b.verifyEmail !== undefined) {
+    patch.verifyEmail = bool(b.verifyEmail, false);
+    if (patch.verifyEmail && !mailer.configured()) throw fail(400, 'NO_MAIL', 'Set up the Gmail account on the server first (see "How to set up emails"), then send yourself a test email.');
+  }
   if (b.packages !== undefined) patch.packages = payments.cleanPackages(b.packages);
   if (b.payMethods !== undefined) patch.payMethods = (Array.isArray(b.payMethods) ? b.payMethods : []).filter((x) => payments.METHODS[x]);
   if (patch.payMethods && !patch.payMethods.length) throw fail(400, 'METHODS', 'Choose at least one way to pay.');
   await saveSettings(patch);
   res.json({ ok: true });
+});
+
+// Emails: send a test email to the admin, to check the Gmail settings on the server
+router.post('/mail-test', adminOnly, async (req, res) => {
+  if (!mailer.configured()) throw fail(400, 'NO_MAIL', 'Emails are not set up on the server yet.');
+  try {
+    await mailer.send({ to: req.user.email, subject: 'Test email from ' + ((await getSettings()).siteName || 'Law Reviewer'),
+      text: 'It works! Your site can send emails, so you can turn on email verification for new accounts.',
+      html: '<p style="font-family:Helvetica,Arial,sans-serif">It works! Your site can send emails, so you can turn on <b>email verification</b> for new accounts.</p>' });
+  } catch (e) { throw fail(502, e.code || 'MAIL_FAILED', e.message); }
+  res.json({ ok: true, to: req.user.email });
 });
 
 // Online payment: the PayMongo key's mode and the latest purchases

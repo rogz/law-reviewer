@@ -3,6 +3,8 @@ const express = require('express');
 const db = require('../db');
 const auth = require('../auth');
 const { getSettings } = require('../settings');
+const verify = require('../verify');
+const seb = require('../seb');
 const { fail, str, emailOk, parseImage, isUuid } = require('../util');
 
 const router = express.Router();
@@ -29,16 +31,40 @@ router.post('/register', async (req, res) => {
   if (!emailOk(email)) throw fail(400, 'EMAIL', 'Please enter a valid email address.');
   const problem = auth.passwordProblem(b.password);
   if (problem) throw fail(400, 'PASSWORD', problem);
-  if (await db.one('SELECT 1 FROM users WHERE email = $1', [email])) throw fail(409, 'EXISTS', 'An account with this email already exists. Sign in instead.');
-  const u = await db.one(`INSERT INTO users (email, password_hash, name, role, school, student_no) VALUES ($1, $2, $3, 'student', $4, $5) RETURNING id`,
-    [email, await auth.hashPassword(b.password), name, str(b.school, 160), str(b.studentNo, 60)]);
-  await auth.startSession(res, u.id, secure(req));
+  const mustVerify = await verify.required();
+  const old = await db.one('SELECT id, email_verified FROM users WHERE email = $1', [email]);
+  // signing up again before verifying: the details are updated and a new email is sent
+  if (old && (old.email_verified || !mustVerify)) throw fail(409, 'EXISTS', 'An account with this email already exists. Sign in instead.');
+  const hash = await auth.hashPassword(b.password);
+  const u = old
+    ? await db.one(`UPDATE users SET password_hash = $2, name = $3 WHERE id = $1 RETURNING id`, [old.id, hash, name])
+    : await db.one(`INSERT INTO users (email, password_hash, name, role, school, student_no, email_verified) VALUES ($1, $2, $3, 'student', $4, $5, $6) RETURNING id`,
+      [email, hash, name, str(b.school, 160), str(b.studentNo, 60), !mustVerify]);
+  if (!mustVerify) await auth.startSession(res, u.id, secure(req));
   // a join code typed on the sign-up form: join that course right away
   if (b.joinCode) {
     const c = await db.one('SELECT id FROM courses WHERE join_code = $1 AND NOT archived', [str(b.joinCode, 20).toUpperCase()]);
     if (c) await db.query('INSERT INTO enrollments (course_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [c.id, u.id]);
   }
+  if (mustVerify) {
+    let mailError = null;
+    try { await verify.sendLink({ id: u.id, email, name }, seb.baseUrl(req)); } catch (e) { mailError = e.message; }
+    return res.json({ ok: true, verify: true, email, mailError });
+  }
   res.json({ ok: true, user: auth.publicUser(await db.one('SELECT * FROM users WHERE id = $1', [u.id])) });
+});
+
+// Send the verify email again (from the sign-in page). Says the same whatever the email, so it does not reveal who has an account.
+const resent = new Map();
+router.post('/resend-verify', async (req, res) => {
+  const email = str((req.body || {}).email, 200).toLowerCase();
+  const key = req.ip || '', now = Date.now();
+  const t = (resent.get(key) || []).filter((x) => now - x < 3600e3);
+  if (t.length >= 10) throw fail(429, 'TOO_MANY', 'Too many tries. Please wait an hour.');
+  t.push(now); resent.set(key, t);
+  const u = emailOk(email) && await db.one('SELECT id, email, name, email_verified FROM users WHERE email = $1', [email]);
+  if (u && !u.email_verified) await verify.sendLink(u, seb.baseUrl(req));
+  res.json({ ok: true });
 });
 
 router.post('/login', async (req, res) => {
@@ -52,6 +78,7 @@ router.post('/login', async (req, res) => {
     throw fail(401, 'WRONG', 'Wrong email or password.');
   }
   if (u.disabled) throw fail(403, 'DISABLED', 'This account is turned off. Ask your quiz master.');
+  if (!u.email_verified) throw fail(403, 'NOT_VERIFIED', `Please verify your email first: open the email we sent to ${u.email} and press Verify my email.`);
   auth.clearTries(email);
   await auth.startSession(res, u.id, secure(req));
   res.json({ ok: true, user: auth.publicUser(u) });

@@ -104,6 +104,20 @@ function createApp() {
 <script src="/assets/seb-js.js"></script><script>${level ? '' : `sebJsKey('check').then(function (l) { if (l) document.getElementById('msg').textContent = l === 'verified' ? '✓ Safe Exam Browser works on this computer, with this site\\'s settings. You are ready for your quizzes.' : '✓ Safe Exam Browser works on this computer (its settings could not be fully checked).'; });`}</script></body></html>`);
   });
   app.get('/seb-quit', (req, res) => res.type('html').send('<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Done</title><body style="font:16px Helvetica,Arial,sans-serif;padding:40px;text-align:center"><p>You can close Safe Exam Browser now.</p></body>'));
+  // The link in the verify email: marks the account verified and signs the student in
+  app.get('/verify', async (req, res, next) => {
+    try {
+      const userId = await require('./src/verify').useLink(String(req.query.t || ''));
+      if (userId) {
+        await auth.startSession(res, userId, req.secure || req.get('x-forwarded-proto') === 'https');
+        return res.redirect(302, '/student?verified=1');
+      }
+      res.status(400).set('Cache-Control', 'no-store').type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Link not valid</title>
+<link rel="stylesheet" href="/assets/theme.css"></head><body><main class="wrap" style="max-width:560px;padding-top:40px"><div class="panel"><div class="hd"><h2>This link does not work any more</h2></div>
+<div class="bd"><p>It may have expired (links work for 24 hours) or been used already. If your email is already verified, just sign in.
+Otherwise, try to sign in and press <b>Send the email again</b>.</p><p><a class="btn primary" href="/#signin">Go to sign in</a></p></div></div></main></body></html>`);
+    } catch (e) { next(e); }
+  });
   app.get('/result', page('result.html'));
   // Public policy pages (PayMongo asks for them): business details and prices come from Site settings
   for (const [route] of legal.PAGES) {

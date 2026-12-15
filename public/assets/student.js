@@ -239,6 +239,7 @@
     App.renderTopbar(me.user, me.site, me.user.role === 'student' ? [] : [{ href: '/master', label: 'Quiz master' }]);
     window.addEventListener('hashchange', showTab);
     const join0 = new URLSearchParams(location.search).get('join');
+    if (new URLSearchParams(location.search).get('verified')) { history.replaceState(null, '', location.pathname + location.hash); setTimeout(() => toast('Your email is verified. Welcome!'), 300); }
     const paid0 = new URLSearchParams(location.search).get('paid'), cancelled0 = new URLSearchParams(location.search).get('cancelled');
     await load();
     if (paid0 || cancelled0) afterPayment(paid0 || cancelled0, !!cancelled0);

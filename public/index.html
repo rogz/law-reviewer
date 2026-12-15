@@ -77,6 +77,14 @@
         <div class="field"><label for="upCode">Course join code (optional)</label><input type="text" id="upCode" autocomplete="off" placeholder="e.g. K7PQ2M"><div class="hint">From your quiz master. You can add courses later too.</div></div>
         <button class="btn primary big" style="width:100%">Create account</button>
       </form>
+      <div id="checkMail" hidden>
+        <h3 style="margin-top:0">Check your email</h3>
+        <p>We sent a link to <b id="cmEmail"></b>. Open the email and press <b>Verify my email</b> to finish creating your account. The link works for 24 hours.</p>
+        <p class="small muted">Not there after a few minutes? Check your spam or promotions folder.</p>
+        <p class="note bad" id="cmError" hidden></p>
+        <button type="button" class="btn" id="cmResend" style="width:100%">Send the email again</button>
+        <p class="small" style="margin:12px 0 0"><a href="#signin" id="cmBack">Back to sign in</a></p>
+      </div>
       <p class="note warn" id="closedNote" hidden style="margin:0">Sign-up is closed. Ask your quiz master for an account.</p>
     </div>
   </div>
@@ -110,7 +118,7 @@
   const next = new URLSearchParams(location.search).get('next');
   const go = (u) => { location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : App.homeFor(u); };
   const closed = () => $('#closedNote').dataset.closed === '1';
-  const show = (up) => { $('#formIn').hidden = up; $('#formUp').hidden = !up || closed(); $('#closedNote').hidden = !up || !closed(); $('#tabIn').classList.toggle('on', !up); $('#tabUp').classList.toggle('on', up); };
+  const show = (up) => { $('#checkMail').hidden = true; $('#formIn').hidden = up; $('#formUp').hidden = !up || closed(); $('#closedNote').hidden = !up || !closed(); $('#tabIn').classList.toggle('on', !up); $('#tabUp').classList.toggle('on', up); };
   $('#tabIn').onclick = () => show(false);
   $('#tabUp').onclick = () => show(true);
   api('/auth/me', undefined, { allowSignedOut: true }).then((r) => {
@@ -124,12 +132,30 @@
   }).catch(() => {});
   $('#formIn').onsubmit = async (e) => {
     e.preventDefault();
-    try { const r = await api('/auth/login', { email: $('#inEmail').value, password: $('#inPw').value }); go(r.user); } catch (err) { toast(err.message, true); }
+    try { const r = await api('/auth/login', { email: $('#inEmail').value, password: $('#inPw').value }); go(r.user); }
+    catch (err) { if (err.code === 'NOT_VERIFIED') checkMail($('#inEmail').value.trim(), err.message); else toast(err.message, true); }
   };
   $('#formUp').onsubmit = async (e) => {
     e.preventDefault();
-    try { const r = await api('/auth/register', { name: $('#upName').value, email: $('#upEmail').value, password: $('#upPw').value, joinCode: $('#upCode').value }); go(r.user); } catch (err) { toast(err.message, true); }
+    try {
+      const r = await api('/auth/register', { name: $('#upName').value, email: $('#upEmail').value, password: $('#upPw').value, joinCode: $('#upCode').value });
+      if (r.verify) checkMail(r.email, r.mailError); else go(r.user);
+    } catch (err) { toast(err.message, true); }
   };
+  // New accounts that must verify their email: "Check your email", with a button to send it again
+  function checkMail(email, error) {
+    $('#formIn').hidden = true; $('#formUp').hidden = true; $('#checkMail').hidden = false;
+    $('#cmEmail').textContent = email;
+    $('#cmError').hidden = !error; $('#cmError').textContent = error || '';
+    $('#checkMail').dataset.email = email;
+  }
+  $('#cmResend').onclick = async () => {
+    const b = $('#cmResend'); b.disabled = true;
+    try { await api('/auth/resend-verify', { email: $('#checkMail').dataset.email }); $('#cmError').hidden = true; toast('Sent. Check your inbox.'); }
+    catch (err) { toast(err.message, true); }
+    setTimeout(() => { b.disabled = false; }, 20000);
+  };
+  $('#cmBack').onclick = (e) => { e.preventDefault(); $('#checkMail').hidden = true; show(false); };
 })();
 </script>
 <script>

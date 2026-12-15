@@ -221,6 +221,18 @@ CREATE TABLE IF NOT EXISTS avatars (
 -- How many credits a try used (bigger quizzes cost more); empty on older tries = 1
 ALTER TABLE attempts ADD COLUMN IF NOT EXISTS credits_used integer;
 
+-- Email verification (src/verify.js). Accounts made before it, and by admins, count as verified.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified boolean NOT NULL DEFAULT true;
+CREATE TABLE IF NOT EXISTS email_tokens (
+  id         bigserial PRIMARY KEY,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash text NOT NULL UNIQUE,
+  expires_at timestamptz NOT NULL,
+  used_at    timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS email_tokens_user ON email_tokens (user_id, created_at);
+
 -- Messages sent from the public Contact us page (/contact); admins read them in the Messages tab.
 -- The owner's email is never shown on the site (owner's decision, Dec 2026).
 CREATE TABLE IF NOT EXISTS contact_messages (
