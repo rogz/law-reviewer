@@ -433,12 +433,41 @@ function client(base) {
       ok(gu.emailVerified === false && gu.name === 'Gus Two', 'Accounts shows "Email not verified"');
       ok((await admin('/master/users/' + gu.id, { action: 'verify' })).ok && (await gus('/auth/login', { email: 'gus@test.local', password: 'gus-pass-456' })).ok, 'the admin marks it verified, then the student can sign in');
       ok((await admin('/master/users')).users.filter((u) => u.emailVerified === false).length === 0, 'older and admin-made accounts count as verified');
+      // Forgot your password?
+      ok((await client(BASE)('/auth/me')).site.canResetByEmail === true, 'the sign-in page offers Forgot your password? when emails work');
+      const anon = client(BASE);
+      ok((await anon('/auth/forgot', { email: 'nobody@test.local' })).ok && mailer.outbox.length === 0, 'Forgot password: an unknown email says ok and sends nothing');
+      ok((await anon('/auth/forgot', { email: 'FAY@test.local' })).ok && mailer.outbox.length === 1, 'Forgot password: a reset email is sent');
+      const rm = mailer.outbox.pop();
+      const rlink = /https?:\/\/[^\s]+\/reset\?t=[\w-]+/.exec(rm.text)[0];
+      const rtok = new URL(rlink).searchParams.get('t');
+      ok(rm.subject.includes('Reset your') && rm.html.includes('Reset my password') && rm.text.includes('1 hour'), 'the email has a Reset my password button (1 hour)');
+      const pageOk = await fetch(BASE + '/reset?t=' + rtok);
+      ok(pageOk.status === 200 && (await pageOk.text()).includes('Choose a new password'), 'the link opens the Choose a new password page');
+      ok((await fetch(BASE + '/reset?t=%3C%2Fscript%3E')).status === 400, 'a wrong link shows "does not work any more"');
+      ok((await fetch(BASE + '/verify?t=' + rtok, { redirect: 'manual' })).status === 400, 'a reset link cannot be used to verify');
+      ok((await anon('/auth/reset', { token: rtok, password: 'short' })).code === 'PASSWORD', 'a too-short new password is refused (link still good)');
+      const done = await anon('/auth/reset', { token: rtok, password: 'fay-new-pass-9' });
+      ok(done.ok && done.user.email === 'fay@test.local' && (await anon('/auth/me')).user, 'new password saved and signed in');
+      ok(!(await fay('/auth/me')).user, 'other devices are signed out');
+      ok((await anon('/auth/reset', { token: rtok, password: 'again-pass-123' })).code === 'LINK', 'a reset link works only once');
+      ok((await client(BASE)('/auth/login', { email: 'fay@test.local', password: 'fay-pass-123' })).code === 'WRONG'
+        && (await fay('/auth/login', { email: 'fay@test.local', password: 'fay-new-pass-9' })).ok, 'the old password stops working; the new one works');
+      await db.query(`UPDATE email_tokens SET created_at = now() - interval '2 hours'`);
+      for (let i = 0; i < 4; i++) await anon('/auth/forgot', { email: 'fay@test.local' });
+      ok(mailer.outbox.length === 3, 'at most 3 reset emails an hour, without telling the asker');
+      const old = new URL(/https?:\/\/[^\s]+\/reset\?t=[\w-]+/.exec(mailer.outbox[0].text)[0]).searchParams.get('t');
+      await db.query(`UPDATE email_tokens SET expires_at = now() - interval '1 minute' WHERE purpose = 'reset'`);
+      ok((await anon('/auth/reset', { token: old, password: 'late-pass-123' })).code === 'LINK', 'a reset link stops working after 1 hour');
+      mailer.outbox.length = 0;
+
       // turned off: sign-up signs in right away again
       await admin('/master/settings', { ...base, verifyEmail: false });
       const hal = client(BASE);
       const r3 = await hal('/auth/register', { name: 'Hal', email: 'hal@test.local', password: 'hal-pass-123' });
       ok(r3.ok && r3.user && !r3.verify && mailer.outbox.length === 0, 'verification off: sign-up works as before, no email');
       delete process.env.MAIL_FAKE;
+      ok((await client(BASE)('/auth/me')).site.canResetByEmail === false && (await client(BASE)('/auth/forgot', { email: 'fay@test.local' })).code === 'NO_MAIL', 'no emails set up: no Forgot password link');
     }
 
     // ── Multi-day passes ──

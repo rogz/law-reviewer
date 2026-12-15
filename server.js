@@ -118,6 +118,38 @@ function createApp() {
 Otherwise, try to sign in and press <b>Send the email again</b>.</p><p><a class="btn primary" href="/#signin">Go to sign in</a></p></div></div></main></body></html>`);
     } catch (e) { next(e); }
   });
+  // The link in the "Reset your password" email: a small page to choose a new password
+  app.get('/reset', async (req, res, next) => {
+    try {
+      const t = String(req.query.t || '');
+      const good = /^[\w-]{20,100}$/.test(t) && await require('./src/verify').resetValid(t);
+      const site = escHtml((await getSettings()).siteName || 'Law Reviewer');
+      res.status(good ? 200 : 400).set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer').type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choose a new password · ${site}</title><link rel="stylesheet" href="/assets/theme.css"></head><body><main class="wrap" style="max-width:520px;padding-top:40px">
+<div class="panel"><div class="hd"><h2>${good ? 'Choose a new password' : 'This link does not work any more'}</h2></div><div class="bd">
+${good ? `<form id="rf"><div class="field"><label for="p1">New password</label><input type="password" id="p1" autocomplete="new-password" required minlength="8"><div class="hint">At least 8 characters.</div></div>
+<div class="field"><label for="p2">Type it again</label><input type="password" id="p2" autocomplete="new-password" required></div>
+<p class="note bad" id="err" hidden></p><button class="btn primary" style="width:100%">Save my new password</button></form>
+<script>
+(function () {
+  var f = document.getElementById('rf'), err = document.getElementById('err');
+  f.onsubmit = function (e) {
+    e.preventDefault();
+    var a = document.getElementById('p1').value, b = document.getElementById('p2').value;
+    if (a !== b) { err.hidden = false; err.textContent = 'The two passwords are not the same.'; return; }
+    f.querySelector('button').disabled = true;
+    fetch('/api/auth/reset', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ token: ${JSON.stringify(t)}, password: a }) })
+      .then(function (r) { return r.json(); }).then(function (r) {
+        if (r.ok && r.user) { location.href = r.user.role === 'student' ? '/student?reset=1' : '/master'; return; }
+        if (r.ok) { location.href = '/#signin'; return; }
+        err.hidden = false; err.textContent = r.error || 'Something went wrong. Please try again.'; f.querySelector('button').disabled = false;
+      }).catch(function () { err.hidden = false; err.textContent = 'Check your internet connection and try again.'; f.querySelector('button').disabled = false; });
+  };
+})();
+</script>` : `<p>Reset links work for 1 hour and only once. Go back to sign in, press <b>Forgot your password?</b> and ask for a new link.</p><p><a class="btn primary" href="/#signin">Go to sign in</a></p>`}
+</div></div></main></body></html>`);
+    } catch (e) { next(e); }
+  });
   app.get('/result', page('result.html'));
   // Public policy pages (PayMongo asks for them): business details and prices come from Site settings
   for (const [route] of legal.PAGES) {

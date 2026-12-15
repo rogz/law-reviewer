@@ -231,6 +231,8 @@ CREATE TABLE IF NOT EXISTS email_tokens (
   used_at    timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- verify | reset (Forgot your password?)
+ALTER TABLE email_tokens ADD COLUMN IF NOT EXISTS purpose text NOT NULL DEFAULT 'verify';
 CREATE INDEX IF NOT EXISTS email_tokens_user ON email_tokens (user_id, created_at);
 
 -- Messages sent from the public Contact us page (/contact); admins read them in the Messages tab.

@@ -217,6 +217,11 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   email again** (`POST /auth/resend-verify`, 3 emails an hour per account). The link verifies, signs in and opens `/student?verified=1`.
   Signing up again before verifying updates the details and sends a new link. Accounts made before, and by admins, count as verified;
   Accounts shows "Email not verified" and **Mark email verified**. The Privacy Policy lists Google (Gmail).
+- **Forgot your password?** (owner asked, Dec 2026): shown on the sign-in page only when emails are set up (`/auth/me`
+  `site.canResetByEmail`; otherwise "ask your quiz master"). `POST /auth/forgot` always answers the same (does not reveal accounts;
+  3 emails an hour per account, quietly). The email's **Reset my password** link (`/reset?t=…`, `email_tokens.purpose = 'reset'`,
+  1 hour, one use) opens a server page to type the new password twice; `POST /auth/reset` saves it, marks the email verified, signs
+  out other devices and signs the person in. Admins can still reset passwords by hand in Accounts.
 - **Contact us form, no email on the site** (owner, Dec 2026: "I don't want my email to be exposed online"): public `/contact` page
   (name, email to reply to, subject, message; filled in for signed-in users) instead of a mailto link; the policy pages say "send us a
   message through our Contact us page". `POST /api/contact` (`src/routes/contact.js`): at most 5 per hour from one address, a hidden

@@ -970,7 +970,7 @@
         : '<div class="note warn">Emails are not set up yet. Follow <b>How to set up emails</b> below, then come back here.</div>'}
       <label class="check"><input type="checkbox" id="sVerify"${s.verifyEmail ? ' checked' : ''}${mail.configured ? '' : ' disabled'}> New accounts must verify their email before they can sign in</label>
       <div class="hint">After signing up, students get an email with a <b>Verify my email</b> button (it works for 24 hours). Accounts made before, and accounts you add in Accounts, count as verified.
-        If someone's email never arrives, use <b>Mark email verified</b> in Accounts.</div>
+        If someone's email never arrives, use <b>Mark email verified</b> in Accounts.<br>Once emails are set up, the sign-in page also offers <b>Forgot your password?</b>: people get a link to choose a new one (works for 1 hour).</div>
       ${mail.configured ? '<button type="button" class="btn small" id="sMailTest" style="margin-top:8px">Send me a test email</button>' : ''}
       <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">How to set up emails (Gmail)</summary><ol class="small" style="margin:8px 0 0;padding-left:20px">
         <li>Make a <b>new Gmail account just for the site</b> (for example lawreviewer.site@gmail.com). Students see this address on the emails, so don't use your personal one.</li>

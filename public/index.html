@@ -68,7 +68,16 @@
         <div class="field"><label for="inEmail">Email</label><input type="email" id="inEmail" autocomplete="username" required></div>
         <div class="field"><label for="inPw">Password</label><input type="password" id="inPw" autocomplete="current-password" required></div>
         <button class="btn primary big" style="width:100%">Sign in</button>
-        <p class="small muted" style="margin:12px 0 0">Forgot your password? Ask your quiz master to reset it.</p>
+        <p class="small muted" style="margin:12px 0 0" id="forgotAsk">Forgot your password? Ask your quiz master to reset it.</p>
+        <p class="small" style="margin:12px 0 0" id="forgotLinkP" hidden><a href="#signin" id="forgotLink">Forgot your password?</a></p>
+      </form>
+      <form id="formForgot" hidden>
+        <h3 style="margin-top:0">Forgot your password?</h3>
+        <p class="small">Type the email of your account. We will send you a link to choose a new password.</p>
+        <div class="field"><label for="fgEmail">Email</label><input type="email" id="fgEmail" autocomplete="username" required></div>
+        <button class="btn primary big" style="width:100%">Email me a reset link</button>
+        <p class="note ok" id="fgDone" hidden style="margin:12px 0 0">If an account uses that email, a link is on its way. It works for 1 hour. Not there after a few minutes? Check your spam or promotions folder.</p>
+        <p class="small" style="margin:12px 0 0"><a href="#signin" id="fgBack">Back to sign in</a></p>
       </form>
       <form id="formUp" hidden>
         <div class="field"><label for="upName">Full name</label><input type="text" id="upName" autocomplete="name" required></div>
@@ -118,12 +127,13 @@
   const next = new URLSearchParams(location.search).get('next');
   const go = (u) => { location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : App.homeFor(u); };
   const closed = () => $('#closedNote').dataset.closed === '1';
-  const show = (up) => { $('#checkMail').hidden = true; $('#formIn').hidden = up; $('#formUp').hidden = !up || closed(); $('#closedNote').hidden = !up || !closed(); $('#tabIn').classList.toggle('on', !up); $('#tabUp').classList.toggle('on', up); };
+  const show = (up) => { $('#checkMail').hidden = true; $('#formForgot').hidden = true; $('#formIn').hidden = up; $('#formUp').hidden = !up || closed(); $('#closedNote').hidden = !up || !closed(); $('#tabIn').classList.toggle('on', !up); $('#tabUp').classList.toggle('on', up); };
   $('#tabIn').onclick = () => show(false);
   $('#tabUp').onclick = () => show(true);
   api('/auth/me', undefined, { allowSignedOut: true }).then((r) => {
     if (r.user) return go(r.user);
     if (!r.site.studentSignup) $('#closedNote').dataset.closed = '1';
+    if (r.site.canResetByEmail) { $('#forgotAsk').hidden = true; $('#forgotLinkP').hidden = false; }
     const j = new URLSearchParams(location.search).get('join');
     if (j) { $('#upCode').value = j; show(true); }
   }).catch(() => {});
@@ -154,6 +164,15 @@
     try { await api('/auth/resend-verify', { email: $('#checkMail').dataset.email }); $('#cmError').hidden = true; toast('Sent. Check your inbox.'); }
     catch (err) { toast(err.message, true); }
     setTimeout(() => { b.disabled = false; }, 20000);
+  };
+  // Forgot your password? (only when the site can send emails)
+  $('#forgotLink').onclick = (e) => { e.preventDefault(); show(false); $('#formIn').hidden = true; $('#formForgot').hidden = false; $('#fgDone').hidden = true; $('#fgEmail').value = $('#inEmail').value; $('#fgEmail').focus(); };
+  $('#fgBack').onclick = (e) => { e.preventDefault(); show(false); };
+  $('#formForgot').onsubmit = async (e) => {
+    e.preventDefault();
+    const b = $('#formForgot button'); b.disabled = true;
+    try { await api('/auth/forgot', { email: $('#fgEmail').value }); $('#fgDone').hidden = false; } catch (err) { toast(err.message, true); }
+    setTimeout(() => { b.disabled = false; }, 15000);
   };
   $('#cmBack').onclick = (e) => { e.preventDefault(); $('#checkMail').hidden = true; show(false); };
 })();

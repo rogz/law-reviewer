@@ -12,7 +12,7 @@ const secure = (req) => req.secure || req.get('x-forwarded-proto') === 'https';
 
 router.get('/me', async (req, res) => {
   const s = await getSettings();
-  res.json({ ok: true, user: auth.publicUser(req.user), site: { name: s.siteName, studentSignup: !!s.studentSignup } });
+  res.json({ ok: true, user: auth.publicUser(req.user), site: { name: s.siteName, studentSignup: !!s.studentSignup, canResetByEmail: require('../mailer').configured() } });
 });
 
 // The courses offered, for the home page (names only)
@@ -126,6 +126,40 @@ router.get('/avatar/:id', auth.requireUser, async (req, res) => {
   const a = ok ? await db.one('SELECT mime, image FROM avatars WHERE user_id = $1', [req.params.id]) : null;
   if (!a) throw fail(404, 'NOT_FOUND', 'No photo.');
   res.set('Cache-Control', 'private, max-age=604800, immutable').set('X-Content-Type-Options', 'nosniff').type(a.mime).send(Buffer.from(a.image, 'base64'));
+});
+
+// Forgot your password? Emails a link to choose a new one. Says the same whatever the email, so it does not reveal who has an account.
+const forgot = new Map();
+router.post('/forgot', async (req, res) => {
+  if (!require('../mailer').configured()) throw fail(400, 'NO_MAIL', 'Password reset by email is not available yet. Ask your quiz master to reset your password.');
+  const email = str((req.body || {}).email, 200).toLowerCase();
+  if (!emailOk(email)) throw fail(400, 'EMAIL', 'Please enter the email address of your account.');
+  const key = req.ip || '', now = Date.now();
+  const t = (forgot.get(key) || []).filter((x) => now - x < 3600e3);
+  if (t.length >= 10) throw fail(429, 'TOO_MANY', 'Too many tries. Please wait an hour.');
+  t.push(now); forgot.set(key, t);
+  const u = await db.one('SELECT id, email, name, disabled FROM users WHERE email = $1', [email]);
+  if (u && !u.disabled) {
+    try { await verify.sendReset(u, seb.baseUrl(req)); }
+    catch (e) { if (e.code !== 'TOO_MANY') throw e; } // too many: stay quiet, the earlier emails still work
+  }
+  res.json({ ok: true });
+});
+
+// The new password from the link in the email. Signs the person in and signs out their other devices.
+router.post('/reset', async (req, res) => {
+  const b = req.body || {};
+  const problem = auth.passwordProblem(b.password);
+  if (problem) throw fail(400, 'PASSWORD', problem);
+  const userId = await verify.useReset(String(b.token || ''));
+  if (!userId) throw fail(400, 'LINK', 'This link does not work any more (it lasts 1 hour and works once). Ask for a new one from the sign-in page.');
+  await db.query('UPDATE users SET password_hash = $2, must_change_password = false, email_verified = true WHERE id = $1', [userId, await auth.hashPassword(b.password)]);
+  await db.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+  const u = await db.one('SELECT * FROM users WHERE id = $1', [userId]);
+  auth.clearTries(u.email);
+  if (u.disabled) return res.json({ ok: true, disabled: true });
+  await auth.startSession(res, u.id, secure(req));
+  res.json({ ok: true, user: auth.publicUser(u) });
 });
 
 router.post('/password', auth.requireUser, async (req, res) => {
