@@ -646,7 +646,7 @@
       </tbody></table></div>` : '<div class="empty">No quizzes yet.</div>'}</div>`;
     $('#newQuiz').onclick = () => editQuiz(null, list);
     $$('[data-edit]').forEach((b) => { b.onclick = () => editQuiz(qz.find((q) => q.id === b.dataset.edit), list); });
-    $$('[data-res]').forEach((b) => { b.onclick = () => { state.quizId = b.dataset.res; location.hash = '#results'; }; });
+    $$('[data-res]').forEach((b) => { b.onclick = () => { state.quizId = b.dataset.res; state.pickedQuiz = true; location.hash = '#results'; }; });
     $$('[data-link]').forEach((b) => { b.onclick = () => copyText(location.origin + '/quiz?id=' + b.dataset.link); });
   }
 
@@ -1083,6 +1083,9 @@
     let tab = (location.hash || '#home').slice(1);
     if (!TABS[tab] || ((tab === 'users' || tab === 'settings' || tab === 'messages') && ME.role !== 'admin')) tab = 'home';
     $$('#side a[data-tab]').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
+    // Results opens on All quizzes (owner's choice), unless a quiz's own Results button was pressed
+    if (tab === 'results' && !state.pickedQuiz) state.quizId = 'all';
+    state.pickedQuiz = false;
     try { await TABS[tab](); } catch (e) { main().innerHTML = `<div class="note bad">${esc(e.message)}</div>`; }
     badges();
   }
