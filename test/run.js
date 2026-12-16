@@ -396,6 +396,8 @@ function client(base) {
       ok((await admin('/master/settings', { ...base, verifyEmail: true })).code === 'NO_MAIL', 'verification cannot be turned on before emails are set up');
       process.env.MAIL_FAKE = '1';
       ok((await admin('/master/mail-test', {})).to === 'admin@test.local' && mailer.outbox.pop().to === 'admin@test.local', 'Send me a test email goes to the admin');
+      ok((await admin('/master/mail-test', { to: 'Owner@Personal.test' })).to === 'owner@personal.test' && mailer.outbox.pop().to === 'owner@personal.test', 'the test email can go to any address typed in');
+      ok((await admin('/master/mail-test', { to: 'not an email' })).code === 'EMAIL', 'a wrong test address is refused');
       ok((await admin('/master/settings', { ...base, verifyEmail: true })).ok && (await admin('/master/settings')).settings.verifyEmail, 'verification turned on');
       const fay = client(BASE);
       const reg = await fay('/auth/register', { name: 'Fay Verify', email: 'Fay@Test.local', password: 'fay-pass-123', joinCode });

@@ -212,7 +212,7 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
   for the site with an app password, set only in the server's `.env` (`SMTP_USER`, `SMTP_PASS`; optional `SMTP_HOST`, `SMTP_PORT`,
   `MAIL_FROM_NAME`); the owner can instead add GitHub Secrets `SMTP_USER` and `SMTP_PASS`, which every deploy writes into
   `~/law-reviewer/.env` (sent through ssh's input, never in the log). `src/mailer.js` (nodemailer; `MAIL_FAKE=1` keeps emails in memory for tests). Site settings → Email verification:
-  status, **Send me a test email** (`POST /master/mail-test`), the switch `verifyEmail` (refused until emails are set up) and Gmail steps.
+  status, **Send test email** to any address (`POST /master/mail-test { to }`), the switch `verifyEmail` (refused until emails are set up) and Gmail steps.
   When on, `POST /auth/register` makes the account with `email_verified = false`, emails a **Verify my email** link (`/verify?t=…`,
   24 hours, one use, token stored hashed in `email_tokens`) and signs nobody in; sign-in says "verify your email first" with **Send the
   email again** (`POST /auth/resend-verify`, 3 emails an hour per account). The link verifies, signs in and opens `/student?verified=1`.

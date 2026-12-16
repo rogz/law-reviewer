@@ -971,14 +971,17 @@
       <label class="check"><input type="checkbox" id="sVerify"${s.verifyEmail ? ' checked' : ''}${mail.configured ? '' : ' disabled'}> New accounts must verify their email before they can sign in</label>
       <div class="hint">After signing up, students get an email with a <b>Verify my email</b> button (it works for 24 hours). Accounts made before, and accounts you add in Accounts, count as verified.
         If someone's email never arrives, use <b>Mark email verified</b> in Accounts.<br>Once emails are set up, the sign-in page also offers <b>Forgot your password?</b>: people get a link to choose a new one (works for 1 hour).</div>
-      ${mail.configured ? '<button type="button" class="btn small" id="sMailTest" style="margin-top:8px">Send me a test email</button>' : ''}
+      ${mail.configured ? `<div class="row" style="gap:8px;margin-top:8px;align-items:flex-end"><div class="field" style="margin:0;flex:1;min-width:220px"><label for="sMailTo">Send a test email to</label>
+        <input type="email" id="sMailTo" value="${esc(ME.email || '')}" placeholder="any email you can open"></div><button type="button" class="btn" id="sMailTest">Send test email</button></div>
+        <div id="sMailRes" role="status"></div>
+        <div class="hint">Use an inbox you can open. A Gmail account that emails itself often shows it only in <b>Sent</b> or <b>All Mail</b>.</div>` : ''}
       <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">How to set up emails (Gmail)</summary><ol class="small" style="margin:8px 0 0;padding-left:20px">
         <li>Make a <b>new Gmail account just for the site</b> (for example lawreviewer.site@gmail.com). Students see this address on the emails, so don't use your personal one.</li>
         <li>Signed in to that account, open <b>myaccount.google.com</b> → <b>Security</b> and turn on <b>2-Step Verification</b>.</li>
         <li>Then open <b>myaccount.google.com/apppasswords</b>, type a name such as <i>Law Reviewer</i> and press <b>Create</b>. Copy the 16-letter password it shows. Never share it in chat or email.</li>
         <li>On GitHub, open the site's repository → <b>Settings</b> → <b>Secrets and variables</b> → <b>Actions</b> → <b>New repository secret</b>. Add two secrets:
           <b>SMTP_USER</b> = the Gmail address, and <b>SMTP_PASS</b> = the 16 letters. (Or, on the server, add the same two lines to <b>~/law-reviewer/.env</b>.)</li>
-        <li>Run the next update (any change, or <b>Actions</b> → <b>Test and deploy</b> → <b>Run workflow</b>): it saves them on the server. Then reload this page and press <b>Send me a test email</b>. When it arrives, tick the box above and press <b>Save</b>.</li></ol>
+        <li>Run the next update (any change, or <b>Actions</b> → <b>Test and deploy</b> → <b>Run workflow</b>): it saves them on the server. Then reload this page and press <b>Send test email</b>. When it arrives, tick the box above and press <b>Save</b>.</li></ol>
         <div class="hint">Gmail sends up to about 500 emails a day, plenty for sign-ups.</div></details>
       <h3 class="settings-h" style="margin-top:18px">Credits and passes</h3>
       <label class="check"><input type="checkbox" id="sCredits"${s.requireCredits ? ' checked' : ''}> Students need a credit or a pass to take a quiz</label>
@@ -1044,10 +1047,14 @@
       } catch (e) { toast(e.message, true); }
     };
     if ($('#sMailTest')) $('#sMailTest').onclick = async () => {
-      const b = $('#sMailTest'); b.disabled = true; b.textContent = 'Sending…';
-      try { const x = await api('/master/mail-test', {}); toast('Test email sent to ' + x.to + '. Check your inbox (and spam folder).'); }
-      catch (e) { toast(e.message, true); }
-      b.disabled = false; b.textContent = 'Send me a test email';
+      const b = $('#sMailTest'), out = $('#sMailRes'); b.disabled = true; b.textContent = 'Sending…';
+      out.className = ''; out.textContent = '';
+      try {
+        const x = await api('/master/mail-test', { to: $('#sMailTo').value.trim() });
+        out.className = 'note ok'; out.innerHTML = `Gmail accepted the test email to <b>${esc(x.to)}</b>. It should arrive within a minute: check the inbox, then Spam and Promotions.`;
+      } catch (e) { out.className = 'note bad'; out.textContent = e.message; }
+      out.style.marginTop = '8px';
+      b.disabled = false; b.textContent = 'Send test email';
     };
   }
 

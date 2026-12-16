@@ -846,12 +846,14 @@ router.post('/settings', adminOnly, async (req, res) => {
 // Emails: send a test email to the admin, to check the Gmail settings on the server
 router.post('/mail-test', adminOnly, async (req, res) => {
   if (!mailer.configured()) throw fail(400, 'NO_MAIL', 'Emails are not set up on the server yet.');
+  const to = str((req.body || {}).to, 200).toLowerCase() || req.user.email;
+  if (!emailOk(to)) throw fail(400, 'EMAIL', 'Type the email address to send the test to.');
   try {
-    await mailer.send({ to: req.user.email, subject: 'Test email from ' + ((await getSettings()).siteName || 'Law Reviewer'),
+    await mailer.send({ to, subject: 'Test email from ' + ((await getSettings()).siteName || 'Law Reviewer'),
       text: 'It works! Your site can send emails, so you can turn on email verification for new accounts.',
       html: '<p style="font-family:Helvetica,Arial,sans-serif">It works! Your site can send emails, so you can turn on <b>email verification</b> for new accounts.</p>' });
   } catch (e) { throw fail(502, e.code || 'MAIL_FAILED', e.message); }
-  res.json({ ok: true, to: req.user.email });
+  res.json({ ok: true, to });
 });
 
 // Online payment: the PayMongo key's mode and the latest purchases
