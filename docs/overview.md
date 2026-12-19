@@ -70,7 +70,8 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
 - **Credits** (`src/credits.js`): `users.credits`, `users.day_passes`, `users.pass_until`; `attempts.paid_with` (free | credit | pass);
   `credit_log` history. Price: `quiz.creditCost` (questions actually drawn + time limit); `attempts.credits_used`, given back in full
   when a try is deleted. Dashboard quiz cards and the quiz page show the price. Charged inside the transaction that creates the attempt (`/student/start`), so a failed start costs nothing;
-  resuming costs nothing; deleting a try refunds a credit. Admin: Accounts → "Credits & passes" (add/remove with a note, history).
+  resuming costs nothing; deleting a try refunds a credit. Admin: Accounts → "Credits & passes" (add/remove with a note, history). Batch: tick students (or the header box for all students in the list) → **Give credits & passes** adds the same amount to each, in one go (adding only; `POST /api/master/credits/batch`, all or nothing, a history line each).
+  Accounts list: search, Show (all / students / quiz masters and admins / email not verified / turned off), sort (name A–Z or Z–A, newest or oldest sign-ups, most tries, fewest credits) and a Signed up column.
   Site settings: "Students need a credit or a day pass" (`requireCredits`, default on) and "How to buy" text (`buyInfo`), shown to
   students on the dashboard ("My credits") and when they can't start. Quiz rules screen says what starting will use and has a
   "Credits left" box (red at 0); with none left, that is the first reason given (before Safe Exam Browser), with a "Buy credits"

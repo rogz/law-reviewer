@@ -196,6 +196,22 @@ function client(base) {
     ok((await admin('/master/users/' + anaId + '/credits', { credits: 2, dayPasses: 1, note: 'GCash ref 123' })).ok, 'admin adds 2 credits and 1 day pass');
     ok(!(await admin('/master/users/' + anaId + '/credits', { credits: -5 })).ok, 'cannot take away more than the student has');
     ok((await stu('/master/users/' + anaId + '/credits', { credits: 50 })).code === 'FORBIDDEN', 'students cannot give themselves credits');
+    {
+      const all = (await admin('/master/users')).users;
+      ok(all.every((u) => u.created_at), 'accounts list has the sign-up date (for sorting)');
+      const staffId = all.find((u) => u.role !== 'student').id;
+      ok((await admin('/master/credits/batch', { ids: [anaId, staffId], credits: 1 })).code === 'NOT_STUDENT', 'batch: staff accounts cannot be ticked');
+      ok((await admin('/master/credits/batch', { ids: [anaId], credits: 0 })).code === 'NOTHING', 'batch: nothing to give is refused');
+      ok((await admin('/master/credits/batch', { ids: [], credits: 1 })).code === 'NONE', 'batch: no one ticked is refused');
+      ok((await stu('/master/credits/batch', { ids: [anaId], credits: 50 })).code === 'FORBIDDEN', 'batch: students cannot use it');
+      const before = (await admin('/master/users/' + anaId + '/credits')).credits;
+      const bx = await admin('/master/credits/batch', { ids: [anaId, anaId], credits: 3, dayPasses: 1, passDays: 7, note: 'Batch test' });
+      const after = await admin('/master/users/' + anaId + '/credits');
+      ok(bx.ok && bx.count === 1 && after.credits === before + 3 && after.longPasses.includes(7) && after.log[0].note === 'Batch test', 'batch: credits and a 7-day pass given once each, with a history line');
+      await admin('/master/users/' + anaId + '/credits', { credits: -3, dayPasses: -1, passDays: 7, note: 'undo batch test' });
+      ok((await admin('/master/users/' + anaId + '/credits')).credits === before, 'batch test undone');
+      await db.query(`DELETE FROM credit_log WHERE user_id = $1 AND note IN ('Batch test', 'undo batch test')`, [anaId]);
+    }
     const st = await stu('/student/start', { quizId: quiz.id });
     ok(st.ok, 'quiz started');
     let w = (await stu('/student/home')).wallet;

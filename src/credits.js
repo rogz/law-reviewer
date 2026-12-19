@@ -96,6 +96,16 @@ async function adjust(userId, byUserId, credits, passes, note, passDays = 1) {
   });
 }
 
+/** The same for many students at once (batch in Accounts): all of them or none. */
+async function adjustMany(userIds, byUserId, credits, passes, note, passDays = 1) {
+  return db.tx(async (t) => {
+    for (const id of userIds) {
+      await addTo(t, id, credits, passes, passDays);
+      await t.query('INSERT INTO credit_log (user_id, by_user, credits, day_passes, pass_days, note) VALUES ($1, $2, $3, $4, $5, $6)', [id, byUserId, credits, passes, passDays, note]);
+    }
+  });
+}
+
 /** The student starts one of their passes now (Start my pass now), when no pass is running. */
 async function startNow(user, days) {
   return db.tx(async (t) => {
@@ -113,4 +123,4 @@ async function refund(t, attempt) {
   await t.query(`INSERT INTO credit_log (user_id, credits, note) VALUES ($1, $2, 'Given back: the quiz master deleted a try')`, [attempt.user_id, n]);
 }
 
-module.exports = { wallet, charge, adjust, addTo, startNow, refund, PASS_HOURS, MAX_PASS_DAYS };
+module.exports = { wallet, charge, adjust, adjustMany, addTo, startNow, refund, PASS_HOURS, MAX_PASS_DAYS };

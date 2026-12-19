@@ -886,30 +886,74 @@
       return bits.join(' · ');
     };
     const locked = (u) => u.id === r.me || u.owner;
+    const day = (d) => (d ? new Date(d).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '');
+    const picked = state.uPicked = new Set([...(state.uPicked || [])].filter((id) => r.users.some((u) => u.id === id && u.role === 'student')));
+    const opt = (v, label, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${label}</option>`;
+    const sort = state.uSort || 'name', show = state.uShow || '';
     main().innerHTML = `<div class="panel"><div class="hd"><h2>Accounts</h2><button class="btn primary" id="uAdd">+ Add account</button></div>
       ${r.requireCredits ? '' : '<div class="note info" style="margin-bottom:10px">Credits are turned off in Site settings: every student can take quizzes for free.</div>'}
-      <div class="tablewrap"><table class="list"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Credits</th><th>Tries</th><th></th></tr></thead><tbody>
-      ${r.users.map((u) => `<tr${u.disabled ? ' style="opacity:.55"' : ''}><td><div class="user-cell">${App.avatarHtml(u, 30)}<div><b>${esc(u.name)}</b>${u.disabled ? ' <span class="tag grey">Off</span>' : ''}${u.owner ? ' <span class="tag">Main admin</span>' : ''}${u.id === r.me ? ' <span class="tag">You</span>' : ''}${u.emailVerified === false ? ' <span class="tag warn">Email not verified</span>' : ''}${u.nickname ? `<div class="small muted">“${esc(u.nickname)}”</div>` : ''}</div></div></td>
-        <td>${esc(u.email)}</td><td>${locked(u) ? role[u.role] : roleSelect(u)}</td><td class="nowrap">${wallet(u)}</td><td class="num">${u.attempts}</td>
+      <div class="bd"><div class="row" style="gap:8px;flex-wrap:wrap">
+        <input type="search" id="uFind" placeholder="Search a name or email" style="max-width:240px" value="${esc(state.uFind || '')}">
+        <select id="uShow" style="width:auto" aria-label="Show">${opt('', 'All accounts', show)}${opt('student', 'Students', show)}${opt('staff', 'Quiz masters and admins', show)}${opt('unverified', 'Email not verified', show)}${opt('off', 'Turned off', show)}</select>
+        <select id="uSort" style="width:auto" aria-label="Sort by">${opt('name', 'Name, A to Z', sort)}${opt('nameDesc', 'Name, Z to A', sort)}${opt('newest', 'Newest sign-ups first', sort)}${opt('oldest', 'Oldest sign-ups first', sort)}${opt('tries', 'Most tries first', sort)}${opt('credits', 'Fewest credits first', sort)}</select>
+        <span class="small muted" id="uFound"></span></div>
+        <div class="note info" id="uBatch" style="margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap" hidden><span id="uBatchN"></span>
+          <button class="btn small primary" id="uBatchGive">Give credits &amp; passes</button><button class="btn small" id="uBatchClear">Untick all</button></div></div>
+      <div class="tablewrap"><table class="list"><thead><tr><th style="width:32px"><input type="checkbox" id="uAll" title="Tick all students in the list" aria-label="Tick all students in the list"></th><th>Name</th><th>Email</th><th>Role</th><th>Signed up</th><th>Credits</th><th>Tries</th><th></th></tr></thead><tbody id="uRows"></tbody></table></div></div>`;
+    let shown = [];
+    const batchBar = () => {
+      $('#uBatch').hidden = !picked.size;
+      $('#uBatchN').innerHTML = `<b>${picked.size}</b> student${picked.size === 1 ? '' : 's'} ticked`;
+      const studs = shown.filter((u) => u.role === 'student');
+      $('#uAll').checked = studs.length > 0 && studs.every((u) => picked.has(u.id));
+      $('#uAll').indeterminate = !$('#uAll').checked && studs.some((u) => picked.has(u.id));
+      $('#uAll').disabled = !studs.length;
+    };
+    const draw = () => {
+      const f = (state.uFind = $('#uFind').value).trim().toLowerCase(), sh = (state.uShow = $('#uShow').value), so = (state.uSort = $('#uSort').value);
+      const keep = (u) => (!f || (u.name + ' ' + u.email + ' ' + (u.nickname || '')).toLowerCase().includes(f))
+        && (!sh || (sh === 'student' ? u.role === 'student' : sh === 'staff' ? u.role !== 'student' : sh === 'unverified' ? u.emailVerified === false : u.disabled));
+      const byName = (x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' });
+      const cmp = { name: byName, nameDesc: (x, y) => byName(y, x), newest: (x, y) => new Date(y.created_at) - new Date(x.created_at), oldest: (x, y) => new Date(x.created_at) - new Date(y.created_at),
+        tries: (x, y) => y.attempts - x.attempts || byName(x, y),
+        credits: (x, y) => (x.role === 'student' ? 0 : 1) - (y.role === 'student' ? 0 : 1) || x.credits - y.credits || byName(x, y) }[so] || byName;
+      shown = r.users.filter(keep).sort(cmp);
+      $('#uFound').textContent = shown.length === r.users.length ? `${r.users.length} account${r.users.length === 1 ? '' : 's'}` : `${shown.length} of ${r.users.length}`;
+      $('#uRows').innerHTML = shown.length ? shown.map((u) => `<tr${u.disabled ? ' style="opacity:.55"' : ''}><td>${u.role === 'student' ? `<input type="checkbox" data-pick="${u.id}"${picked.has(u.id) ? ' checked' : ''} aria-label="Tick ${esc(u.name)}">` : ''}</td>
+        <td><div class="user-cell">${App.avatarHtml(u, 30)}<div><b>${esc(u.name)}</b>${u.disabled ? ' <span class="tag grey">Off</span>' : ''}${u.owner ? ' <span class="tag">Main admin</span>' : ''}${u.id === r.me ? ' <span class="tag">You</span>' : ''}${u.emailVerified === false ? ' <span class="tag warn">Email not verified</span>' : ''}${u.nickname ? `<div class="small muted">“${esc(u.nickname)}”</div>` : ''}</div></div></td>
+        <td>${esc(u.email)}</td><td>${locked(u) ? role[u.role] : roleSelect(u)}</td><td class="small nowrap">${esc(day(u.created_at))}</td><td class="nowrap">${wallet(u)}</td><td class="num">${u.attempts}</td>
         <td class="nowrap">${u.role === 'student' ? `<button class="btn small" data-credits="${u.id}">Credits &amp; passes</button> ` : ''}${locked(u) ? '' : `<button class="btn small" data-act="reset" data-u="${u.id}">Reset password</button>
-          <button class="btn small${u.disabled ? '' : ' danger'}" data-act="${u.disabled ? 'enable' : 'disable'}" data-u="${u.id}">${u.disabled ? 'Turn on' : 'Turn off'}</button>`}${!locked(u) && u.avatarUrl ? ` <button class="btn small" data-act="removePhoto" data-u="${u.id}">Remove photo</button>` : ''}${u.emailVerified === false ? ` <button class="btn small" data-act="verify" data-u="${u.id}" title="Use this if the email never arrived and you know the address is right">Mark email verified</button>` : ''}</td></tr>`).join('')}
-      </tbody></table></div></div>`;
-    $$('[data-act]').forEach((b) => { b.onclick = async () => {
-      const x = await api('/master/users/' + b.dataset.u, { action: b.dataset.act });
-      if (x.tempPassword) dialog('Temporary password', `<p>Give this temporary password to the person. They choose their own when they sign in.</p><div class="code-box">${esc(x.tempPassword)}</div>`);
-      else toast('Done');
-      showUsers();
-    }; });
-    $$('[data-rolefor]').forEach((sel) => { sel.onchange = async () => {
-      const u = r.users.find((x) => x.id === sel.dataset.rolefor);
-      const to = sel.value;
-      const msg = to === 'admin' ? `Make ${u.name} an admin? Admins can do everything you can: add accounts, give credits and change site settings.`
-        : `Make ${u.name} a ${role[to].toLowerCase()}?` + (to === 'master' ? ' Quiz masters manage courses, questions, quizzes and grades, but not accounts, credits or site settings.' : '');
-      if (!(await App.confirmBox('Change role', msg, 'Change'))) { sel.value = u.role; return; }
-      try { await api('/master/users/' + u.id, { action: 'role', role: to }); toast('Done'); } catch (e) { toast(e.message, true); }
-      showUsers();
-    }; });
-    $$('[data-credits]').forEach((b) => { b.onclick = () => creditsDialog(b.dataset.credits); });
+          <button class="btn small${u.disabled ? '' : ' danger'}" data-act="${u.disabled ? 'enable' : 'disable'}" data-u="${u.id}">${u.disabled ? 'Turn on' : 'Turn off'}</button>`}${!locked(u) && u.avatarUrl ? ` <button class="btn small" data-act="removePhoto" data-u="${u.id}">Remove photo</button>` : ''}${u.emailVerified === false ? ` <button class="btn small" data-act="verify" data-u="${u.id}" title="Use this if the email never arrived and you know the address is right">Mark email verified</button>` : ''}</td></tr>`).join('')
+        : '<tr><td colspan="8" class="muted" style="text-align:center;padding:18px">No account matches.</td></tr>';
+      bind();
+      batchBar();
+    };
+    $('#uFind').oninput = draw;
+    $('#uShow').onchange = draw;
+    $('#uSort').onchange = draw;
+    $('#uAll').onchange = () => { shown.filter((u) => u.role === 'student').forEach((u) => (($('#uAll').checked ? picked.add(u.id) : picked.delete(u.id)))); draw(); };
+    $('#uBatchClear').onclick = () => { picked.clear(); draw(); };
+    $('#uBatchGive').onclick = () => batchCreditsDialog(r.users.filter((u) => picked.has(u.id)), () => { picked.clear(); showUsers(); });
+    const bind = () => {
+      $$('[data-pick]').forEach((c) => { c.onchange = () => { (c.checked ? picked.add(c.dataset.pick) : picked.delete(c.dataset.pick)); batchBar(); }; });
+      $$('[data-act]').forEach((b) => { b.onclick = async () => {
+        const x = await api('/master/users/' + b.dataset.u, { action: b.dataset.act });
+        if (x.tempPassword) dialog('Temporary password', `<p>Give this temporary password to the person. They choose their own when they sign in.</p><div class="code-box">${esc(x.tempPassword)}</div>`);
+        else toast('Done');
+        showUsers();
+      }; });
+      $$('[data-rolefor]').forEach((sel) => { sel.onchange = async () => {
+        const u = r.users.find((x) => x.id === sel.dataset.rolefor);
+        const to = sel.value;
+        const msg = to === 'admin' ? `Make ${u.name} an admin? Admins can do everything you can: add accounts, give credits and change site settings.`
+          : `Make ${u.name} a ${role[to].toLowerCase()}?` + (to === 'master' ? ' Quiz masters manage courses, questions, quizzes and grades, but not accounts, credits or site settings.' : '');
+        if (!(await App.confirmBox('Change role', msg, 'Change'))) { sel.value = u.role; return; }
+        try { await api('/master/users/' + u.id, { action: 'role', role: to }); toast('Done'); } catch (e) { toast(e.message, true); }
+        showUsers();
+      }; });
+      $$('[data-credits]').forEach((b) => { b.onclick = () => creditsDialog(b.dataset.credits); });
+    };
+    draw();
     $('#uAdd').onclick = () => dialog('Add account', `<div class="field"><label for="nuName">Name</label><input type="text" id="nuName"></div>
       <div class="field"><label for="nuEmail">Email</label><input type="email" id="nuEmail"></div>
       <div class="field"><label for="nuRole">Role</label><select id="nuRole"><option value="student">Student</option><option value="master">Quiz master</option><option value="admin">Admin</option></select>
@@ -918,6 +962,25 @@
         const x = await api('/master/users', { name: $('#nuName', ov).value, email: $('#nuEmail', ov).value, role: $('#nuRole', ov).value });
         showUsers();
         setTimeout(() => dialog('Account made', `<p>Temporary password (they choose their own when they first sign in):</p><div class="code-box">${esc(x.tempPassword)}</div>`), 50);
+      } }],
+    });
+  }
+
+  /** Batch: the same credits and passes for every ticked student. */
+  function batchCreditsDialog(list, done) {
+    const names = list.slice(0, 8).map((u) => esc(u.name)).join(', ') + (list.length > 8 ? ` and ${list.length - 8} more` : '');
+    dialog(`Give credits & passes to ${list.length} student${list.length === 1 ? '' : 's'}`, `
+      <p class="small">${names}</p>
+      <div class="row" style="gap:12px;align-items:flex-end">
+        <div class="field" style="margin:0"><label for="bcAdd">Credits each</label><input type="number" id="bcAdd" value="0" min="0" step="1" style="width:110px"></div>
+        <div class="field" style="margin:0"><label for="bpAdd">Passes each</label><input type="number" id="bpAdd" value="0" min="0" step="1" style="width:110px"></div>
+        <div class="field" style="margin:0"><label for="bpDays">Days each pass</label><input type="number" id="bpDays" value="1" min="1" max="31" step="1" style="width:90px"></div>
+      </div>
+      <div class="field" style="margin-top:10px"><label for="bcNote">Note (optional)</label><input type="text" id="bcNote" maxlength="200" placeholder="e.g. Review class batch 2026, paid in full"></div>
+      <div class="hint">Every ticked student gets the same amount, and it shows in each one's history. To take credits away, use <b>Credits &amp; passes</b> on that student's row.</div>`, {
+      buttons: [{ label: 'Cancel' }, { label: 'Give', primary: true, onClick: async (ov) => {
+        const x = await api('/master/credits/batch', { ids: list.map((u) => u.id), credits: $('#bcAdd', ov).value, dayPasses: $('#bpAdd', ov).value, passDays: $('#bpDays', ov).value, note: $('#bcNote', ov).value });
+        toast(`Done: ${x.count} student${x.count === 1 ? '' : 's'} updated`); done();
       } }],
     });
   }

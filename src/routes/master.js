@@ -787,6 +787,19 @@ router.post('/users/:id/credits', adminOnly, async (req, res) => {
   res.json({ ok: true });
 });
 
+// Batch: the same credits and passes for many students at once (ticked in Accounts). Only adding.
+router.post('/credits/batch', adminOnly, async (req, res) => {
+  const b = req.body || {};
+  const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String).filter(isUuid))].slice(0, 1000);
+  const c = int(b.credits, 0, 0, 1000), d = int(b.dayPasses, 0, 0, 1000), days = int(b.passDays, 1, 1, credits.MAX_PASS_DAYS);
+  if (!ids.length) throw fail(400, 'NONE', 'Tick at least one student first.');
+  if (!c && !d) throw fail(400, 'NOTHING', 'Enter how many credits or passes to add.');
+  const found = await db.many(`SELECT id FROM users WHERE id = ANY($1::uuid[]) AND role = 'student'`, [ids]);
+  if (found.length !== ids.length) throw fail(400, 'NOT_STUDENT', 'Some of the ticked accounts are not students (or no longer exist). Reload the page and try again.');
+  await credits.adjustMany(ids, req.user.id, c, d, str(b.note, 200), days);
+  res.json({ ok: true, count: ids.length });
+});
+
 // Storage: database size (and its biggest parts), server disk, growth
 // ───────── Messages from the Contact us page (admins) ─────────
 
