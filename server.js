@@ -165,7 +165,7 @@ ${good ? `<form id="rf"><div class="field"><label for="p1">New password</label><
     if (status >= 500 && !err.code) console.error(err);
     const message = status >= 500 && !err.code ? 'Something went wrong on the server. Please try again.' :
       err.type === 'entity.too.large' ? 'That is too large to upload.' : err.message;
-    if (req.originalUrl.startsWith('/api')) return res.status(status).json({ ok: false, code: err.code || 'ERROR', error: message });
+    if (req.originalUrl.startsWith('/api')) return res.status(status).json({ ...(err.extra || {}), ok: false, code: err.code || 'ERROR', error: message });
     res.status(status).type('text').send(message);
   });
   return app;

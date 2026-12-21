@@ -409,6 +409,10 @@ router.post('/questions/:id/rubric/generate', async (req, res) => {
     await db.query(`UPDATE questions SET rubric = $2, rubric_status = 'draft', rubric_verified = false, rubric_model = $3, updated_at = now() WHERE id = $1`, [q.id, JSON.stringify(r.rubric), model]);
     res.json({ ok: true, rubric: r.rubric, model });
   } catch (e) {
+    if (e.restingUntil) { // every AI service is at its limit for now: the page waits and tries again
+      const waitSeconds = Math.max(5, Math.ceil((new Date(e.restingUntil) - Date.now()) / 1000));
+      throw fail(503, 'AI_RESTING', 'All the AI services are at their limit for now.', { waitSeconds });
+    }
     throw fail(502, 'AI', 'The AI could not make a rubric: ' + e.message);
   }
 });

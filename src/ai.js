@@ -68,7 +68,9 @@ function parseJsonReply(text) {
 }
 
 class AiError extends Error {
-  constructor(message, { retryAfter, modelGone, noJsonMode } = {}) { super(message); this.retryAfter = retryAfter; this.modelGone = modelGone; this.noJsonMode = noJsonMode; }
+  constructor(message, { retryAfter, modelGone, noJsonMode, restingUntil } = {}) {
+    super(message); this.retryAfter = retryAfter; this.modelGone = modelGone; this.noJsonMode = noJsonMode; this.restingUntil = restingUntil;
+  }
 }
 
 // ───────── Finding a working free model ─────────
@@ -192,6 +194,7 @@ async function chatJson(messages, { maxTokens = 2500, validate, only } = {}) {
   const list = (await providerList()).filter((p) => p.configured && (!only || p.id === only));
   if (!list.length) throw new AiError(only ? 'No key is set for ' + PROVIDERS[only].label + '.' : 'No AI provider is set up yet: add at least one API key to the server settings (.env).');
   const problems = [];
+  let allResting = true; // every provider is at its limit (then the caller can wait and try again)
   for (const p of list) {
     if (!only && (cooling.get(p.id) || 0) > Date.now()) { problems.push(p.label + ': resting after a rate limit'); continue; }
     try {
@@ -216,11 +219,13 @@ async function chatJson(messages, { maxTokens = 2500, validate, only } = {}) {
       return { data, provider: p.id, model: p.model };
     } catch (e) {
       if (e.retryAfter) cooling.set(p.id, Date.now() + Math.min(e.retryAfter, 600) * 1000);
+      else allResting = false;
       lastError.set(p.id, { at: new Date(), message: e.message });
       problems.push(p.label + ': ' + e.message);
     }
   }
-  throw new AiError(problems.join(' | '));
+  const restingUntil = allResting && !only ? new Date(Math.min(...list.map((p) => cooling.get(p.id) || Date.now()))) : undefined;
+  throw new AiError(problems.join(' | '), { restingUntil });
 }
 
 function status() {

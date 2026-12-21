@@ -290,7 +290,7 @@
           <select id="bTopic" style="width:auto"><option value="">All topics</option>${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
           <input type="search" id="bSearch" placeholder="Search" style="max-width:200px">
         </div>
-        <div id="bProgress" hidden><div class="progress"><i style="width:0"></i></div><div class="small muted" id="bProgressText"></div></div>
+        <div id="bProgress" hidden><div class="progress"><i style="width:0"></i></div><div class="row" style="gap:10px"><span class="small muted" id="bProgressText"></span><button class="btn small" id="bGenStop" hidden>Stop</button></div></div>
       </div>
       <div class="tablewrap"><table class="list"><thead><tr><th>ID</th><th>Topic</th><th>Question</th><th>Points</th><th>Rubric</th><th></th></tr></thead><tbody id="bRows"></tbody></table></div></div>`;
     let shown = [];
@@ -369,17 +369,36 @@
   async function generateAll(list) {
     $('#bGen').disabled = true;
     $('#bProgress').hidden = false;
-    let done = 0, failed = 0, streak = 0, lastErr = '';
+    let done = 0, failed = 0, streak = 0, lastErr = '', stopped = false, waits = 0;
+    const stop = $('#bGenStop');
+    stop.hidden = false; stop.disabled = false;
+    stop.onclick = () => { stopped = true; stop.disabled = true; $('#bProgressText').textContent = 'Stopping…'; };
+    const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
     for (const q of list) {
-      $('#bProgressText').textContent = `Making rubric ${done + failed + 1} of ${list.length}: ${q.qcode}…`;
-      try { await api('/master/questions/' + q.id + '/rubric/generate', {}); done++; streak = 0; } catch (e) { failed++; streak++; lastErr = e.message; }
+      if (stopped) break;
+      for (;;) { // the same question again after a wait, when every AI service is at its limit
+        $('#bProgressText').textContent = `Making rubric ${done + failed + 1} of ${list.length}: ${q.qcode}…`;
+        try { await api('/master/questions/' + q.id + '/rubric/generate', {}); done++; streak = 0; waits = 0; break; } catch (e) {
+          if (e.code === 'AI_RESTING' && waits < 12 && !stopped) { // free limits refill: wait instead of failing the rest
+            waits++;
+            for (let s = (e.data && e.data.waitSeconds) || 60; s > 0 && !stopped; s--) {
+              $('#bProgressText').textContent = `${done} made so far. The free AI services are at their limit: trying again in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} (you can leave this page open, or press Stop)`;
+              await sleep(1000);
+            }
+            if (!stopped) continue;
+          }
+          failed++; streak++; lastErr = e.message; break;
+        }
+      }
       $('#bProgress .progress i').style.width = Math.round(((done + failed) / list.length) * 100) + '%';
       if (streak >= 3 && !done) break; // the AI isn't answering at all: stop instead of failing every question
     }
+    stop.hidden = true;
+    const left = list.length - done - failed;
     if (!done && failed) {
       dialog('The AI could not make the rubrics', `<p>None of the AI services answered, so no rubric was made. Open <a href="#ai">AI grading</a> and press <b>Test</b> next to each service to see which one works.</p>
         <details><summary class="small" style="cursor:pointer">What the services said</summary><div class="small pre" style="margin-top:6px">${esc(lastErr)}</div></details>`);
-    } else toast(`${done} rubric${done === 1 ? '' : 's'} made${failed ? ', ' + failed + ' failed (press the button again to retry them)' : ''}. Check and approve each one.`, failed > 0);
+    } else toast(`${done} rubric${done === 1 ? '' : 's'} made${failed ? ', ' + failed + ' failed' : ''}${left ? ', ' + left + ' not started (stopped)' : ''}${failed || left ? ' (press the button again to do the rest)' : ''}. Check and approve each one.`, failed > 0);
     showBank();
   }
 

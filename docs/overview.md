@@ -20,7 +20,7 @@ A bar-style **essay reviewer for law students** (Philippines), at **https://revi
 | Leaving the page | Exam Wizard-style **alt-tab warnings** (configurable per quiz). |
 | Questions | Bank uploaded per course (CSV), each with a guided answer; quiz draws 5/10/20… per student. |
 | Scoring | Points set per question; overall score is a **percentage**. |
-| AI | **Free models only**: Gemini, NVIDIA (build.nvidia.com), Groq, OpenRouter free models; fallback chain. Owner is fine with essays being sent to these providers. OpenCode was ruled out (it's a coding tool, not an API). |
+| AI | **Free models only**: Gemini, NVIDIA (build.nvidia.com), Groq, OpenRouter free models; fallback chain. Owner is fine with essays being sent to these providers. OpenCode was ruled out (it's a coding tool, not an API). Dec 2026: DeepSeek was considered as a backup and **declined because its API is not free** (prepaid). |
 | Size | Fewer than 100 students. |
 | Paying | Students need **credits or a day pass** to start a quiz. The owner adds them **by hand** in Accounts after the student pays (GCash, bank, cash); no online payment. **1 credit = 1 quiz try of up to 5 questions / 1 hour; bigger quizzes cost more, worked out by the site** (owner's decision, Dec 2026: 1 credit per 5 questions or per 60 minutes of time limit, whichever is more, at least 1; e.g. 10 questions or 2 hours = 2; both numbers in Site settings, 0 = don't count it); a **day pass = 24 hours** of quizzes, starting when the student starts a quiz with no credits left (order: running pass → credit → new pass). Signing up, joining courses and seeing results stay **free**. Staff never pay. |
 | Admins | The owner can make other people **admin** or **quiz master** (Accounts). The main admin (ADMIN_EMAIL from set-up) can't be changed or turned off by other admins; nobody can change their own account there. |
@@ -47,6 +47,9 @@ A bar-style **essay reviewer for law students** (Philippines), at **https://revi
 
 ## AI providers (`src/ai.js`)
 OpenAI-style chat-completions endpoints, keys only in env (`GEMINI_API_KEY`, `NVIDIA_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`).
+**All at their limit**: when every provider is resting after a rate limit, `chatJson` throws with `restingUntil`; "Make rubrics" (question bank)
+gets `AI_RESTING` + `waitSeconds`, shows a countdown and retries the same question (up to 12 waits in a row; a Stop button), instead of
+failing all the rest. (`fail()` takes extra JSON fields; the front-end error has `e.data`.)
 Defaults (Dec 2026): Gemini `gemini-3.5-flash-lite`, Groq `openai/gpt-oss-120b`, NVIDIA and OpenRouter `auto` (picked from the
 provider's model list). **Automatic switching**: in Dec 2026 all four old defaults had been retired and every rubric failed. Now, when a
 provider says a model is gone, `findModel` uses the name the error suggests (Google does this) or reads the provider's `/models` list and

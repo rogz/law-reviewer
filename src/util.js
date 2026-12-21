@@ -1,9 +1,10 @@
 const crypto = require('crypto');
 
 class HttpError extends Error {
-  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+  constructor(status, code, message, extra) { super(message); this.status = status; this.code = code; this.extra = extra; }
 }
-const fail = (status, code, message) => new HttpError(status, code, message);
+/** extra: more fields for the JSON answer (e.g. { waitSeconds }). */
+const fail = (status, code, message, extra) => new HttpError(status, code, message, extra);
 
 /** Readable random codes without look-alike characters (no 0/O, 1/I/L). */
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';

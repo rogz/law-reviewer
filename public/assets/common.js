@@ -19,6 +19,7 @@
       if (data.code === 'SIGNED_OUT' && !(opts && opts.allowSignedOut)) { location.href = '/?next=' + encodeURIComponent(location.pathname + location.search + location.hash); }
       const e = new Error(data.error || 'Something went wrong.');
       e.code = data.code;
+      e.data = data;
       throw e;
     }
     return data;

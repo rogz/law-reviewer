@@ -879,6 +879,27 @@ function client(base) {
       global.fetch = realFetch; ai.setMock(savedMock);
       delete process.env.GEMINI_API_KEY; delete process.env.GROQ_API_KEY;
     }
+    // ── Every AI service at its limit: the error says until when, so "Make rubrics" can wait ──
+    {
+      const realFetch = global.fetch, savedMock = aiCallsMockHolder.fn;
+      ai.setMock(null);
+      process.env.GROQ_API_KEY = 'test-key';
+      await require('../src/settings').saveSettings({ aiOrder: ['groq'] });
+      global.fetch = async () => new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' } });
+      let err = null;
+      try { await ai.chatJson([{ role: 'user', content: 'u' }]); } catch (e) { err = e; }
+      const secs = err && err.restingUntil ? (new Date(err.restingUntil) - Date.now()) / 1000 : 0;
+      ok(secs > 20 && secs <= 31, 'all services at their limit: the error says when to try again (' + Math.round(secs) + ' s)');
+      err = null;
+      try { await ai.chatJson([{ role: 'user', content: 'u' }]); } catch (e) { err = e; }
+      ok(err && err.restingUntil, 'still resting on the next call (no new request needed)');
+      global.fetch = async () => new Response('{"error":{"message":"bad key"}}', { status: 401 });
+      err = null;
+      try { await ai.chatJson([{ role: 'user', content: 'u' }], { only: 'groq' }); } catch (e) { err = e; }
+      ok(err && !err.restingUntil, 'other errors are not treated as "wait"');
+      global.fetch = realFetch; ai.setMock(savedMock);
+      delete process.env.GROQ_API_KEY;
+    }
 
     // ── Pages load ──
     for (const p of ['/', '/student', '/master', '/quiz', '/result', '/assets/theme.css', '/assets/common.js']) {
