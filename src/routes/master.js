@@ -310,7 +310,7 @@ router.get('/courses/:id/questions.csv', async (req, res) => {
 
 // All the rubrics of a course in one spreadsheet, one row per key point, to edit in Excel and upload again.
 // Conclusion, Alternatives (separated by " | ") and Notes are on the first row of each question.
-const RUBRIC_COLS = ['QuestionID', 'Topic', 'Question', 'Part', 'KeyPoint', 'Weight', 'Conclusion', 'Alternatives', 'Notes', 'Status'];
+const RUBRIC_COLS = ['QuestionID', 'Topic', 'Question', 'GuidedAnswer', 'Part', 'KeyPoint', 'Weight', 'Conclusion', 'Alternatives', 'Notes', 'Status'];
 const statusLabel = (q) => (q.rubric_status === 'approved' ? (q.rubric_verified ? 'Verified' : 'Approved') : q.rubric_status === 'draft' ? 'Check rubric' : 'No rubric');
 
 // GET: every question of the course. POST { ids }: only those questions (the list on the bank page after its filters).
@@ -323,7 +323,7 @@ async function rubricsCsv(req, res) {
   for (const q of qs) {
     const r = q.rubric || { key_points: [] };
     const kps = r.key_points && r.key_points.length ? r.key_points : [{ part: '', point: '', weight: '' }];
-    kps.forEach((k, i) => rows.push([q.qcode, i ? '' : q.topic, i ? '' : q.question, k.part ? grading.PART_NAMES[k.part] : '', k.point, k.weight,
+    kps.forEach((k, i) => rows.push([q.qcode, i ? '' : q.topic, i ? '' : q.question, i ? '' : q.guided_answer, k.part ? grading.PART_NAMES[k.part] : '', k.point, k.weight,
       i ? '' : r.conclusion || '', i ? '' : (r.alternatives || []).join(' | '), i ? '' : r.notes || '', i ? '' : statusLabel(q)]));
   }
   res.set('Content-Disposition', `attachment; filename="${c.name.replace(/[^\w -]/g, '')} rubrics.csv"`).type('text/csv').send(toCsv(rows));

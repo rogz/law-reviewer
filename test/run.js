@@ -134,9 +134,9 @@ function client(base) {
       const dl = await admin(`/master/courses/${c.id}/rubrics.csv`);
       const grid = parseCsv(dl.text).filter((r) => r.some((x) => x !== ''));
       const kpCount = qs.slice(0, 5).reduce((n, q) => n + q.rubric.key_points.length, 0);
-      ok(grid[0].join() === 'QuestionID,Topic,Question,Part,KeyPoint,Weight,Conclusion,Alternatives,Notes,Status' && grid.length === 1 + kpCount + 1,
+      ok(grid[0].join() === 'QuestionID,Topic,Question,GuidedAnswer,Part,KeyPoint,Weight,Conclusion,Alternatives,Notes,Status' && grid.length === 1 + kpCount + 1,
         'rubrics CSV: one row per key point, plus an empty row for the question without a rubric');
-      ok(grid.some((r) => r[0] === qs[5].qcode && r[4] === ''), 'rubrics CSV: the question without a rubric has a row to fill in');
+      ok(grid.some((r) => r[0] === qs[5].qcode && r[5] === '' && r[3] === qs[5].guidedAnswer && r[3]), 'rubrics CSV: the question without a rubric has a row to fill in, with its guided answer');
       const part = await admin(`/master/courses/${c.id}/rubrics.csv`, { ids: [qs[5].id, qs[0].id] });
       const pGrid = parseCsv(part.text).filter((r) => r.some((x) => x !== ''));
       ok(new Set(pGrid.slice(1).map((r) => r[0])).size === 2 && pGrid.slice(1).every((r) => [qs[0].qcode, qs[5].qcode].includes(r[0])), 'rubrics CSV of chosen questions only (the filtered list)');
@@ -148,13 +148,13 @@ function client(base) {
       // edit: a weight in PIL-001, a new key point in PIL-003, a rubric for PIL-006, a bad Part in PIL-004, an unknown ID
       const rows = grid.map((r) => r.slice());
       const firstOf = (code) => rows.findIndex((r) => r[0] === code);
-      rows[firstOf(qs[0].qcode)][5] = '55';
-      rows.splice(firstOf(qs[2].qcode) + 1, 0, [qs[2].qcode, '', '', 'Application', 'Applies the rule to the spouses', '10', '', '', '', '']);
+      rows[firstOf(qs[0].qcode)][6] = '55';
+      rows.splice(firstOf(qs[2].qcode) + 1, 0, [qs[2].qcode, '', '', '', 'Application', 'Applies the rule to the spouses', '10', '', '', '', '']);
       const r6 = rows[firstOf(qs[5].qcode)];
-      r6[3] = 'Answer'; r6[4] = 'Says the marriage is valid'; r6[5] = '40'; r6[6] = 'Valid.'; r6[7] = 'Void, if the court finds bad faith | Voidable';
-      rows.push([qs[5].qcode, '', '', 'Legal basis', 'Article 26 of the Family Code', '60', '', '', '', '']);
-      rows[firstOf(qs[3].qcode)][3] = 'Something';
-      rows.push(['NOPE-9', '', '', 'Answer', 'x', '10', '', '', '', '']);
+      r6[4] = 'Answer'; r6[5] = 'Says the marriage is valid'; r6[6] = '40'; r6[7] = 'Valid.'; r6[8] = 'Void, if the court finds bad faith | Voidable';
+      rows.push([qs[5].qcode, '', '', '', 'Legal basis', 'Article 26 of the Family Code', '60', '', '', '', '']);
+      rows[firstOf(qs[3].qcode)][4] = 'Something';
+      rows.push(['NOPE-9', '', '', '', 'Answer', 'x', '10', '', '', '', '']);
       const csv = toCsv(rows);
       const pv = await admin(`/master/courses/${c.id}/rubrics/import`, { csv });
       const st = (code) => pv.preview.find((i) => i.qcode === code);
