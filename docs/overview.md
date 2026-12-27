@@ -258,6 +258,14 @@ retries after 1, 3, 10, 30, 60, 180 min, then `failed` (review queue). Also hand
 - Same AWS Ubuntu server (Singapore, ~1 GB RAM + swap, nginx) as Exam Wizard and abnjworks.com. Runs as systemd service
   `law-reviewer` from `~/law-reviewer/app`, own Node in `~/law-reviewer/node`, settings in `~/law-reviewer/.env`, local port 3200+,
   memory capped (MemoryMax 320M). Own Neon PostgreSQL database (not Exam Wizard's).
+  **Neon free plan = 100 compute-hours a month**; the database only stops using compute after 5 quiet minutes. Dec 2026 the site went
+  down (502) after ~17 days: the grading worker asked the database for work every 3 s, and the PayMongo check every minute, so it
+  never slept. Now (`src/worker.js`) the worker only queries when something is due (an answer to grade or retry, a quiz deadline +
+  grace), once a minute while people use the site (`touch()` on every request), else every 6 hours; PayMongo pending payments are
+  checked every minute only in the hour after a payment page was opened, then every 2 hours while one from the last day waits.
+  **"Back soon" page**: if the database cannot be reached at start-up (checked with its own connection; other errors still crash, so a
+  bad deploy rolls back), `server.js` answers every page with a 503 "We'll be back soon" (API: code `RESTING`), `/healthz` stays ok,
+  and it retries the database every 5 minutes, then exits so systemd starts the full site.
 - `.github/workflows/deploy.yml`: push to `main` → tests → copy to server over SSH → `deploy/remote-deploy.sh` (waits while a quiz
   is running, restarts, rolls back if it doesn't start). Needs repo secrets `SSH_HOST`, `SSH_USER`, `SSH_KEY` (same values as Exam Wizard).
 - One-time: `bash ~/law-reviewer/app/deploy/setup-shared.sh` (asks admin email/password, Neon URL, AI keys; service; nginx file for

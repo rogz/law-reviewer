@@ -84,6 +84,7 @@ async function startCheckout(user, packageId, baseUrl) {
   if (!session.id || !url) throw fail(502, 'PAYMONGO', 'PayMongo did not return a payment page.');
   await db.query(`INSERT INTO payments (id, user_id, package, amount, reference, checkout_id, live) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
     [id, user.id, JSON.stringify(p), Math.round(p.price * 100), ref, session.id, !!session.attributes.livemode || mode() === 'live']);
+  lastPaymentAt = Date.now(); havePending = true;
   return { paymentId: id, checkoutUrl: url };
 }
 
@@ -130,8 +131,19 @@ async function checkPending() {
   }
 }
 
-let timer = null;
-function start() { if (!timer) timer = setInterval(() => { checkPending().catch(() => {}); }, 60000); }
+// So the database can sleep (see worker.js): every minute only in the hour after someone opened a payment page,
+// then every 2 hours while a payment from the last day is still waiting, and not at all when none is.
+let timer = null, lastPaymentAt = 0, havePending = true, lastCheck = 0;
+async function backgroundCheck() {
+  if (mode() === 'none') return;
+  const now = Date.now(), recent = now - lastPaymentAt < 3600 * 1000;
+  if (!havePending && !recent) return;
+  if (!recent && now - lastCheck < 2 * 3600 * 1000) return;
+  lastCheck = now;
+  await checkPending();
+  havePending = !!(await db.one(`SELECT 1 AS x FROM payments WHERE status = 'pending' AND created_at > now() - interval '24 hours' LIMIT 1`));
+}
+function start() { if (!timer) timer = setInterval(() => { backgroundCheck().catch(() => {}); }, 60000); }
 function stop() { clearInterval(timer); timer = null; }
 
 const publicPayment = (p) => ({ id: p.id, status: p.status, name: p.package.name, credits: p.package.credits, dayPasses: p.package.dayPasses, passDays: p.package.passDays || 1,

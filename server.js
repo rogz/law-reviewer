@@ -29,6 +29,7 @@ function createApp() {
   });
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
+  app.use((req, res, next) => { require('./src/worker').touch(); next(); }); // the site is in use (see worker.js)
 
   // Asked by the deploy script on the server itself: wait while students are taking a quiz. Not reachable from outside.
   app.get('/deploy-check', async (req, res, next) => {
@@ -196,6 +197,48 @@ function loadDotEnv() {
   }
 }
 
+let listening = false;
+
+/**
+ * The database cannot be reached (e.g. Neon's monthly free compute is used up): instead of nginx's "502 Bad Gateway",
+ * answer every page with a short "back soon" message, and try the database again every 5 minutes. When it answers,
+ * stop, so systemd starts the full site again. /healthz still says ok, so a deploy does not roll back because of it.
+ */
+function restingMode(err) {
+  const http = require('http');
+  const port = Number(process.env.PORT || 3000);
+  const name = process.env.SITE_NAME || 'Law Reviewer';
+  const page = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${name}: back soon</title><style>body{font-family:Helvetica,Arial,sans-serif;margin:0;color:#111}header{background:#750014;color:#fff;padding:18px 24px;font-weight:700;font-size:20px}
+main{max-width:620px;margin:48px auto;padding:0 24px;line-height:1.55}h1{font-size:28px;margin:0 0 12px}</style></head>
+<body><header>${name}</header><main><h1>We'll be back soon</h1><p>The site is taking a short break. Please try again later.</p>
+<p>Your account, results and the answers you already handed in are safe.</p></main></body></html>`;
+  http.createServer((req, res) => {
+    if (req.url === '/healthz') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"ok":true,"resting":true}'); }
+    if (req.url.startsWith('/api/')) {
+      res.writeHead(503, { 'Content-Type': 'application/json', 'Retry-After': '300' });
+      return res.end(JSON.stringify({ ok: false, code: 'RESTING', error: 'The site is taking a short break. Please try again later.' }));
+    }
+    res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Retry-After': '300', 'Cache-Control': 'no-store' });
+    res.end(page);
+  }).listen(port, process.env.HOST || undefined, () => console.log(`Database not reachable (${err.message}). Showing the "back soon" page on port ${port}; trying again every 5 minutes.`));
+  setInterval(async () => {
+    if (await dbAnswers()) {
+      console.log('The database answers again: restarting the site.');
+      process.exit(0); // systemd (Restart=always) starts the full site
+    }
+  }, 5 * 60 * 1000);
+}
+
+/** Whether the PostgreSQL database answers a simple query (own connection, closed after). */
+async function dbAnswers() {
+  const { Client } = require('pg');
+  const url = process.env.DATABASE_URL;
+  const c = new Client({ connectionString: url, connectionTimeoutMillis: 15000,
+    ssl: /sslmode=disable|localhost|127\.0\.0\.1/.test(url) ? false : { rejectUnauthorized: false } });
+  try { await c.connect(); await c.query('SELECT 1'); return true; } catch (e) { return false; } finally { c.end().catch(() => {}); }
+}
+
 async function main() {
   loadDotEnv();
   if (process.env.AI_FAKE === '1') require('./src/fake-ai').install();
@@ -205,11 +248,19 @@ async function main() {
   await db.query('DELETE FROM sessions WHERE expires_at < now()');
   const port = Number(process.env.PORT || 3000);
   const host = process.env.HOST || undefined;
+  listening = true;
   createApp().listen(port, host, () => console.log(`Law Reviewer running on http://${host || 'localhost'}:${port} (database: ${db.kind})`));
   await require('./src/worker').start();
   require('./src/payments').start();
 }
 
-if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(e);
+    if (listening || !process.env.DATABASE_URL) process.exit(1);
+    // only when the database itself is the problem; any other error stops, so a bad update is rolled back
+    dbAnswers().then((up) => (up ? process.exit(1) : restingMode(e)));
+  });
+}
 
 module.exports = { createApp, ensureAdmin };

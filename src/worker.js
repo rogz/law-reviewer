@@ -50,15 +50,45 @@ async function gradeOne(row) {
       [row.id, tries, String(e.message || e).slice(0, 1000), wait ? 'pending' : 'failed', String(wait || 0)]);
   }
   await recalcAttempt(row.attempt_id);
+  nextDue = 0; // look for the next answer right away
 }
 
 let running = 0;
 let busy = false;
 
+// The database (Neon's free plan: 100 compute-hours a month) sleeps after 5 quiet minutes and only then stops using
+// compute. Asking it for work every few seconds kept it awake day and night, and the hours ran out in about 17 days
+// (Dec 2026). So the worker only asks when something is due: an answer to grade or retry, or a quiz whose time ends.
+// While people use the site (the database is awake anyway) it also checks once a minute, just in case.
+const IDLE_CHECK_MS = 6 * 3600 * 1000; // nothing due: a safety check every 6 hours
+const ACTIVE_CHECK_MS = 60 * 1000;
+let nextDue = 0, lastTick = 0, lastActivity = 0;
+
+/** Called on every request to the site. */
+function touch() { lastActivity = Date.now(); }
+
+/** Runs a round only when it is useful (see above). */
+function maybeTick() {
+  const now = Date.now();
+  if (now >= nextDue || (now - lastActivity < 10 * 60 * 1000 && now - lastTick >= ACTIVE_CHECK_MS)) tick();
+}
+
+/** When the next round is needed: the earliest answer waiting, or the earliest quiz deadline (plus the grace time). */
+async function planNext() {
+  const r = await db.one(`SELECT EXTRACT(EPOCH FROM (LEAST(
+      (SELECT min(coalesce(next_try_at, now())) FROM answers WHERE grade_status = 'pending'),
+      (SELECT min(deadline) FROM attempts WHERE status = 'IN_PROGRESS' AND deadline IS NOT NULL) + ($1 || ' seconds')::interval
+    ) - now()))::float AS secs`, [String(GRACE_SECONDS + 5)]);
+  const secs = r && r.secs !== null && r.secs !== undefined ? Number(r.secs) : null;
+  nextDue = Date.now() + (secs === null ? IDLE_CHECK_MS : Math.min(IDLE_CHECK_MS, Math.max(3000, secs * 1000)));
+}
+
 /** One round: hand in expired quizzes, then start grading as many answers as allowed. */
 async function tick() {
   if (busy) return;
   busy = true;
+  lastTick = Date.now();
+  nextDue = Date.now() + 30000; // if this round fails, try again in 30 seconds
   try {
     const expired = await db.many(
       `SELECT id FROM attempts WHERE status = 'IN_PROGRESS' AND deadline IS NOT NULL AND deadline < now() - ($1 || ' seconds')::interval`, [String(GRACE_SECONDS)]);
@@ -78,6 +108,7 @@ async function tick() {
       running++;
       gradeOne(full).catch((e) => console.error('grading', e)).finally(() => { running--; });
     }
+    await planNext();
   } catch (e) {
     console.error('worker', e);
   } finally {
@@ -101,8 +132,9 @@ let timer = null;
 async function start() {
   // after a restart, answers that were being graded go back in the queue
   await db.query(`UPDATE answers SET grade_status = 'pending' WHERE grade_status = 'grading'`);
-  timer = setInterval(tick, 3000);
+  timer = setInterval(maybeTick, 3000);
   tick();
 }
 
-module.exports = { start, stop: () => clearInterval(timer), tick, drain, finishAttempt, recalcAttempt };
+module.exports = { start, stop: () => clearInterval(timer), tick, drain, finishAttempt, recalcAttempt, touch,
+  nextCheckIn: () => nextDue - Date.now() };

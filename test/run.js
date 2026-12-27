@@ -901,6 +901,20 @@ function client(base) {
       delete process.env.GROQ_API_KEY;
     }
 
+    // ── The database can sleep: with nothing due, the worker waits hours; a quiz deadline brings the check forward ──
+    {
+      await db.query(`UPDATE answers SET grade_status = 'done' WHERE grade_status IN ('pending', 'grading')`);
+      await db.query(`UPDATE attempts SET status = 'SUBMITTED' WHERE status = 'IN_PROGRESS'`);
+      await worker.tick();
+      ok(worker.nextCheckIn() > 5 * 3600 * 1000, 'nothing due: the next database check is hours away (' + Math.round(worker.nextCheckIn() / 60000) + ' min)');
+      const one = await db.one('SELECT id FROM answers LIMIT 1');
+      await db.query(`UPDATE answers SET grade_status = 'pending', next_try_at = now() + interval '10 minutes' WHERE id = $1`, [one.id]);
+      await worker.tick();
+      const m = worker.nextCheckIn() / 60000;
+      ok(m > 9 && m < 11, 'an answer to retry in 10 minutes: checked then (' + Math.round(m) + ' min)');
+      await db.query(`UPDATE answers SET grade_status = 'done' WHERE id = $1`, [one.id]);
+    }
+
     // ── Pages load ──
     for (const p of ['/', '/student', '/master', '/quiz', '/result', '/assets/theme.css', '/assets/common.js']) {
       const res = await fetch(BASE + p, { redirect: 'manual' });
